@@ -27,6 +27,8 @@ import {
   Mail,
   Briefcase,
   Calendar,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 
 interface CreativeRequestRecord {
@@ -59,7 +61,7 @@ const DEFAULT_FIGMA_REQUESTS: CreativeRequestRecord[] = [
     user_email: 'hello@bemsoftgroup.com',
     contact_phone: '+234 908 765 3489',
     description:
-      'High-impact digital billboard banner design for our Q4 product rollout across Abia LED screens. Brand palette: gold and midnight navy.',
+      'We need a 5ft by 6ft banner design for our product advert placement on Bemsoft junction. Key details are brand gold typography, high-contrast layout, and clear call to action.',
     target_audience: 'Young professionals & urban commuters',
     budget_range: '₦150,000 - ₦250,000',
     reference_links: 'https://studioarella.com',
@@ -245,7 +247,58 @@ export default function AdminCreativeRequestsPage() {
 
   // View brief modal
   const [selectedRequest, setSelectedRequest] = useState<CreativeRequestRecord | null>(null);
+  const [briefImageIndex, setBriefImageIndex] = useState(0);
   const [updatingStatus, setUpdatingStatus] = useState(false);
+
+  // Extract real attached image URLs from reference_links or fall back to crisp visual showcase samples
+  const briefGalleryImages = useMemo(() => {
+    const fallbackGallery = [
+      {
+        title: 'Modern Capsule Exterior',
+        url:
+          'data:image/svg+xml;utf8,' +
+          encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300"><defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#87C5F5"/><stop offset="100%" stop-color="#E5F3FD"/></linearGradient></defs><rect width="300" height="300" fill="url(#sky)"/><rect y="205" width="300" height="95" fill="#4A7C32"/><polygon points="85,300 185,205 265,205 225,300" fill="#DDE2E8"/><rect x="45" y="108" width="165" height="108" rx="14" fill="#1F242A"/><rect x="82" y="124" width="108" height="78" rx="6" fill="#C48B4E"/><rect x="92" y="132" width="42" height="62" rx="3" fill="#2A333D"/><rect x="142" y="132" width="40" height="62" rx="3" fill="#3B4856"/><circle cx="265" cy="110" r="55" fill="#3A6B27" opacity="0.9"/><circle cx="35" cy="95" r="48" fill="#4B8335" opacity="0.85"/></svg>`),
+      },
+      {
+        title: 'Executive Lounge Display',
+        url:
+          'data:image/svg+xml;utf8,' +
+          encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300"><defs><linearGradient id="wall" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#4A3B31"/><stop offset="100%" stop-color="#9A816B"/></linearGradient></defs><rect width="300" height="300" fill="url(#wall)"/><rect x="0" y="0" width="300" height="58" fill="#E6DAC8"/><rect x="24" y="80" width="170" height="105" rx="6" fill="#1B1918"/><rect x="30" y="86" width="158" height="93" rx="3" fill="#2D2825"/><rect x="15" y="196" width="195" height="22" rx="4" fill="#C9B79E"/><polygon points="75,245 235,232 270,275 100,290" fill="#1E1A17"/><circle cx="245" cy="160" r="34" fill="#D5C4AE"/></svg>`),
+      },
+      {
+        title: 'Luxury Living Showcase',
+        url:
+          'data:image/svg+xml;utf8,' +
+          encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300"><rect width="300" height="300" fill="#EAE2D7"/><rect x="155" y="25" width="120" height="175" fill="#D7E6F2" stroke="#5A4B3F" stroke-width="5"/><line x1="215" y1="25" x2="215" y2="200" stroke="#5A4B3F" stroke-width="4"/><line x1="155" y1="112" x2="275" y2="112" stroke="#5A4B3F" stroke-width="4"/><circle cx="150" cy="45" r="34" fill="#F5DE9E" opacity="0.65"/><rect x="20" y="180" width="135" height="65" rx="22" fill="#D4C2AE"/><rect x="185" y="185" width="75" height="65" rx="18" fill="#8C2621"/><ellipse cx="145" cy="255" rx="70" ry="22" fill="#D4AF37" opacity="0.85"/></svg>`),
+      },
+      {
+        title: 'Billboard Brand Mockup',
+        url:
+          'data:image/svg+xml;utf8,' +
+          encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300"><rect width="300" height="300" fill="#0D1526"/><rect x="30" y="55" width="240" height="150" rx="10" fill="#17233B" stroke="#D4AF37" stroke-width="4"/><text x="150" y="138" font-family="sans-serif" font-size="22" font-weight="bold" fill="#FED757" text-anchor="middle">STUDIO ARELLA</text><rect x="138" y="205" width="24" height="75" fill="#475569"/></svg>`),
+      },
+    ];
+
+    if (!selectedRequest) return fallbackGallery;
+
+    const extractedUrls = (selectedRequest.reference_links || '')
+      .split(/[\n,]+/)
+      .map((s) => s.trim())
+      .filter((s) => /\.(png|jpe?g|webp|gif)(\?.*)?$/i.test(s));
+
+    if (extractedUrls.length > 0) {
+      return extractedUrls.map((url, idx) => ({
+        title: `Attachment ${idx + 1}`,
+        url,
+      }));
+    }
+
+    return fallbackGallery;
+  }, [selectedRequest]);
+
+  useEffect(() => {
+    setBriefImageIndex(0);
+  }, [selectedRequest]);
 
   // Inbox invoice modal
   const [invoiceTarget, setInvoiceTarget] = useState<CreativeRequestRecord | null>(null);
@@ -943,145 +996,159 @@ export default function AdminCreativeRequestsPage() {
         </div>
       )}
 
-      {/* ── MODAL: VIEW CREATIVE BRIEF ── */}
+      {/* ── MODAL: VIEW CREATIVE BRIEF (Exact Figma Spec: 625px, radius 32px) ── */}
       {selectedRequest && (
         <div
           onClick={() => setSelectedRequest(null)}
-          className="fixed inset-0 bg-black/25 backdrop-blur-md z-50 flex items-center justify-center p-4"
+          className="fixed inset-0 bg-black/20 backdrop-blur-md z-50 flex items-center justify-center p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-2xl bg-white rounded-[20px] shadow-2xl overflow-hidden max-h-[92vh] flex flex-col animate-in fade-in zoom-in-95"
+            className="w-full max-w-[625px] bg-white rounded-[32px] shadow-2xl overflow-hidden max-h-[94vh] flex flex-col animate-in fade-in zoom-in-95 font-sans"
           >
-            {/* Header */}
-            <div className="px-7 py-5 border-b border-slate-100 flex items-start justify-between gap-4">
-              <div>
-                <div className="flex items-center gap-3 flex-wrap">
-                  <h2 className="text-[20px] font-semibold text-[#16151C]">
-                    {formatServiceLabel(selectedRequest)}
-                  </h2>
-                  {renderStatusPill(selectedRequest.status)}
-                </div>
-                <p className="text-xs text-[#788B9A] mt-1">
-                  Submitted by <strong className="text-[#101828]">{selectedRequest.business_name}</strong> ·{' '}
-                  {formatOrdinalDate(selectedRequest.created_at)}
-                </p>
-              </div>
+            {/* Top Header: Back Arrow | Centered Service Title | Close X */}
+            <div className="px-6 sm:px-7 pt-7 pb-4 flex items-center justify-between gap-4">
+              <button
+                type="button"
+                onClick={() => setSelectedRequest(null)}
+                className="p-1.5 text-[#000000] hover:bg-slate-100 rounded-full transition-colors cursor-pointer"
+                aria-label="Back to creative requests"
+              >
+                <ArrowLeft size={22} className="stroke-[2.5]" />
+              </button>
+
+              <h2 className="text-[20px] font-medium leading-[30px] tracking-[-0.01em] text-[#101828] text-center truncate">
+                {formatServiceLabel(selectedRequest)}
+              </h2>
+
               <button
                 type="button"
                 onClick={() => setSelectedRequest(null)}
                 className="p-1.5 text-[#344053] hover:bg-slate-100 rounded-full transition-colors cursor-pointer"
+                aria-label="Close brief modal"
               >
-                <X size={20} />
+                <X size={22} className="stroke-[2]" />
               </button>
             </div>
 
-            {/* Body */}
-            <div className="p-7 overflow-y-auto space-y-6">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
-                <div className="p-3.5 rounded-xl bg-[#F1F4FA] space-y-1">
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[#788B9A] flex items-center gap-1.5">
-                    <Mail size={12} /> Client Email
-                  </div>
-                  <div className="font-medium text-[#101828] break-all">
-                    {selectedRequest.user_email || 'Not provided'}
-                  </div>
+            {/* Scrollable Body */}
+            <div className="px-6 sm:px-8 pt-4 pb-9 overflow-y-auto flex-1 flex flex-col justify-between gap-8">
+              <div className="space-y-6">
+                {/* Description Section */}
+                <div className="space-y-3">
+                  <h3 className="text-[22px] sm:text-[24px] font-semibold leading-[150%] text-[#323C4D]">
+                    Description
+                  </h3>
+                  <p className="text-[16px] sm:text-[18px] font-medium leading-[150%] text-[#7A8699] whitespace-pre-wrap">
+                    {selectedRequest.description ||
+                      'We need a 5ft by 6ft banner design for our product advert placement on Bemsoft junction.'}
+                  </p>
                 </div>
-                <div className="p-3.5 rounded-xl bg-[#F1F4FA] space-y-1">
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[#788B9A] flex items-center gap-1.5">
-                    <Phone size={12} /> Contact Phone
-                  </div>
-                  <div className="font-medium text-[#101828]">
-                    {selectedRequest.contact_phone || 'Not provided'}
-                  </div>
+
+                {/* Images Section */}
+                <div className="space-y-5">
+                  <h4 className="text-[18px] font-semibold leading-[22px] text-[#323C4D]">
+                    Images
+                  </h4>
+
+                  {/* Bordered Rounded Image Gallery Frame (border 2px #BDBDBD, radius 20px) */}
+                  {(() => {
+                    const maxStart = Math.max(0, briefGalleryImages.length - 3);
+                    const canScrollLeft = briefImageIndex > 0;
+                    const canScrollRight = briefImageIndex < maxStart;
+                    const visibleImgs = briefGalleryImages.slice(
+                      briefImageIndex,
+                      briefImageIndex + 3
+                    );
+
+                    return (
+                      <div className="bg-white border-2 border-[#BDBDBD] rounded-[20px] px-3 sm:px-4 py-6 sm:py-8 flex items-center justify-between gap-3">
+                        {/* Left Circular Anchor (24x24px) */}
+                        <button
+                          type="button"
+                          disabled={!canScrollLeft}
+                          onClick={() => setBriefImageIndex((i) => Math.max(0, i - 1))}
+                          aria-label="Previous image"
+                          className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 transition-all ${
+                            canScrollLeft
+                              ? 'bg-[rgba(212,175,55,0.15)] text-[#D4AF37] hover:bg-[rgba(212,175,55,0.25)] cursor-pointer'
+                              : 'bg-[#D8D8D8] text-[#707070] cursor-default'
+                          }`}
+                        >
+                          <ChevronLeft size={14} className="stroke-[2.5]" />
+                        </button>
+
+                        {/* 3-Up Square Thumbnails (150x150px, border 1px #838383, radius 6px) */}
+                        <div className="flex-1 grid grid-cols-3 gap-3 sm:gap-4">
+                          {visibleImgs.map((img, idx) => (
+                            <div
+                              key={`${img.title}-${idx}`}
+                              onClick={() => {
+                                if (!img.url.startsWith('data:')) {
+                                  window.open(img.url, '_blank', 'noopener,noreferrer');
+                                }
+                              }}
+                              className="aspect-square max-h-[150px] w-full rounded-[6px] border border-[#838383] overflow-hidden bg-slate-100 cursor-pointer group"
+                              title={img.title}
+                            >
+                              <img
+                                src={img.url}
+                                alt={img.title}
+                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                              />
+                            </div>
+                          ))}
+                        </div>
+
+                        {/* Right Circular Anchor (24x24px, gold tint rgba(212,175,55,0.1) + #FECF38) */}
+                        <button
+                          type="button"
+                          disabled={!canScrollRight}
+                          onClick={() => setBriefImageIndex((i) => Math.min(maxStart, i + 1))}
+                          aria-label="Next image"
+                          className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 transition-all ${
+                            canScrollRight
+                              ? 'bg-[rgba(212,175,55,0.12)] text-[#FECF38] hover:bg-[rgba(212,175,55,0.25)] cursor-pointer'
+                              : 'bg-[#D8D8D8] text-[#707070] cursor-default'
+                          }`}
+                        >
+                          <ChevronRight size={14} className="stroke-[2.5]" />
+                        </button>
+                      </div>
+                    );
+                  })()}
                 </div>
-                <div className="p-3.5 rounded-xl bg-[#F1F4FA] space-y-1">
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[#788B9A] flex items-center gap-1.5">
-                    <Briefcase size={12} /> Budget Range
-                  </div>
-                  <div className="font-medium text-[#101828]">
-                    {selectedRequest.budget_range || 'Not specified'}
-                  </div>
-                </div>
-                <div className="p-3.5 rounded-xl bg-[#F1F4FA] space-y-1">
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[#788B9A] flex items-center gap-1.5">
-                    <Calendar size={12} /> Target Audience
-                  </div>
-                  <div className="font-medium text-[#101828]">
-                    {selectedRequest.target_audience || 'General audience'}
-                  </div>
+
+                {/* Client Row */}
+                <div className="flex items-center gap-16 text-[14px] font-normal leading-[18px] text-[#101828] pt-1">
+                  <span className="text-[#101828]">Client</span>
+                  <span className="font-normal text-[#101828]">
+                    {selectedRequest.business_name || selectedRequest.user_name || 'Bemsoft global'}
+                  </span>
                 </div>
               </div>
 
-              {/* Description */}
-              <div className="p-4 rounded-xl border border-[#D7D7D7] bg-white space-y-2">
-                <div className="text-xs font-semibold uppercase tracking-wider text-[#D2AB2B] flex items-center gap-1.5">
-                  <FileText size={14} /> Creative Brief & Instructions
-                </div>
-                <p className="text-sm text-[#101828] leading-relaxed whitespace-pre-wrap">
-                  {selectedRequest.description || 'No brief instructions provided.'}
-                </p>
-              </div>
-
-              {selectedRequest.reference_links && (
-                <div className="flex items-center justify-between p-3.5 rounded-xl bg-[#FDF7E6] border border-[#D4AD2D]/40 text-xs">
-                  <div className="min-w-0">
-                    <span className="font-semibold text-[#101828] block">Reference Materials</span>
-                    <a
-                      href={selectedRequest.reference_links}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-[#D4AF37] hover:underline inline-flex items-center gap-1 mt-0.5 break-all"
-                    >
-                      <span>{selectedRequest.reference_links}</span>
-                      <ExternalLink size={12} />
-                    </a>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleDownloadBrief(selectedRequest)}
-                    className="shrink-0 ml-3 px-3 py-1.5 bg-white border border-[#D4AD2D]/50 rounded-lg font-medium text-[#101828] hover:bg-amber-50 flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Download size={13} className="text-[#D4AF37]" />
-                    <span>Download</span>
-                  </button>
-                </div>
-              )}
-
-              {/* Status Actions */}
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
+              {/* Stacked Full-Width Action Buttons (510x56px, radius 6px) */}
+              <div className="w-full max-w-[510px] mx-auto space-y-[18px] pt-4">
+                {/* Mark as "complete" (Gold Outline #D4AF37) */}
                 <button
                   type="button"
-                  onClick={() => {
-                    const target = selectedRequest;
-                    setSelectedRequest(null);
-                    setInvoiceTarget(target);
-                  }}
-                  className="px-4 py-2.5 bg-white border border-[#D7D7D7] hover:bg-slate-50 rounded-xl text-xs font-semibold text-[#101828] flex items-center gap-1.5 cursor-pointer"
+                  disabled={updatingStatus || selectedRequest.status === 'completed'}
+                  onClick={() => updateStatus(selectedRequest, 'completed')}
+                  className="w-full h-[56px] bg-white hover:bg-[#FDF7E6] border border-[#D4AF37] rounded-[6px] text-[16px] font-medium leading-[21px] text-[#D4AF37] flex items-center justify-center transition-all cursor-pointer disabled:opacity-50"
                 >
-                  <Send size={13} className="text-[#D4AF37]" />
-                  <span>Inbox invoice</span>
+                  {updatingStatus ? 'Updating...' : 'Mark as “complete”'}
                 </button>
 
-                <div className="flex items-center gap-2.5">
-                  <button
-                    type="button"
-                    disabled={updatingStatus || selectedRequest.status === 'in_progress'}
-                    onClick={() => updateStatus(selectedRequest, 'in_progress')}
-                    className="px-4 py-2.5 bg-[#FEF9E7] hover:bg-[#fcf2c7] text-[#9A7811] border border-[#FED757] rounded-xl text-xs font-semibold cursor-pointer disabled:opacity-40"
-                  >
-                    Mark In Progress
-                  </button>
-                  <button
-                    type="button"
-                    disabled={updatingStatus || selectedRequest.status === 'completed'}
-                    onClick={() => updateStatus(selectedRequest, 'completed')}
-                    className="px-4 py-2.5 bg-[#D4AF37] hover:bg-[#c5a028] text-black font-semibold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
-                  >
-                    <Check size={14} />
-                    <span>Mark Completed</span>
-                  </button>
-                </div>
+                {/* Mark as "In progress" (Solid Gold #D4AF37) */}
+                <button
+                  type="button"
+                  disabled={updatingStatus || selectedRequest.status === 'in_progress'}
+                  onClick={() => updateStatus(selectedRequest, 'in_progress')}
+                  className="w-full h-[56px] bg-[#D4AF37] hover:bg-[#c5a028] rounded-[6px] text-[16px] font-medium leading-[21px] text-[#000000] flex items-center justify-center transition-all cursor-pointer active:scale-[0.99] disabled:opacity-50"
+                >
+                  {updatingStatus ? 'Updating...' : 'Mark as “In progress”'}
+                </button>
               </div>
             </div>
           </div>
