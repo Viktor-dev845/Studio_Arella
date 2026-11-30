@@ -214,10 +214,10 @@ function getBriefFilesCount(req: CreativeRequestRecord) {
 }
 
 const FILTER_STATUS_OPTIONS = [
-  { key: 'pending', label: 'Pending' },
   { key: 'completed', label: 'Completed' },
+  { key: 'pending', label: 'Pending' },
   { key: 'in_progress', label: 'In progress' },
-  { key: 'all', label: 'All requests' },
+  { key: 'all', label: 'All creatives' },
 ];
 
 export default function AdminCreativeRequestsPage() {
@@ -234,7 +234,7 @@ export default function AdminCreativeRequestsPage() {
   const [filterOpen, setFilterOpen] = useState(false);
   const [filterSearch, setFilterSearch] = useState('');
   const [activeStatusFilters, setActiveStatusFilters] = useState<string[]>([]);
-  const [draftStatusFilters, setDraftStatusFilters] = useState<string[]>(['pending']);
+  const [draftStatusFilters, setDraftStatusFilters] = useState<string[]>(['completed']);
 
   // Pagination
   const [currentPage, setCurrentPage] = useState(1);
@@ -286,7 +286,7 @@ export default function AdminCreativeRequestsPage() {
   };
 
   const openFilterModal = () => {
-    setDraftStatusFilters(activeStatusFilters.length > 0 ? [...activeStatusFilters] : ['pending']);
+    setDraftStatusFilters(activeStatusFilters.length > 0 ? [...activeStatusFilters] : ['completed']);
     setFilterSearch('');
     setFilterOpen(true);
   };
@@ -891,7 +891,7 @@ export default function AdminCreativeRequestsPage() {
               {/* Request Status Checkboxes */}
               <div className="mt-5 space-y-4">
                 <h3 className="text-[16px] font-semibold leading-6 text-[#16151C]">
-                  Request Status
+                  All creative request
                 </h3>
 
                 <div className="grid grid-cols-2 gap-x-[30px] gap-y-[12px]">
