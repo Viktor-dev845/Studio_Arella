@@ -123,9 +123,17 @@ export const getAllCampaigns : RequestHandler = async (req, res) => {
     const { page = 1, limit = 20 } = req.query;
     const offset = (Number(page) - 1) * Number(limit);
     const result = await pool.query(
-      `SELECT c.*, u.name as user_name, u.email as user_email
+      `SELECT c.*,
+              u.name as user_name,
+              u.email as user_email,
+              COUNT(DISTINCT b.id) as booking_count,
+              COUNT(DISTINCT a.id) as ad_count,
+              COALESCE((SELECT SUM(b2.total_cost) FROM bookings b2 WHERE b2.campaign_id = c.id AND b2.status IN ('active','ended','completed')), 0) as spent
        FROM campaigns c
        LEFT JOIN users u ON c.user_id = u.id
+       LEFT JOIN bookings b ON b.campaign_id = c.id
+       LEFT JOIN ads a ON a.campaign_id = c.id
+       GROUP BY c.id, u.name, u.email
        ORDER BY c.created_at DESC LIMIT $1 OFFSET $2`,
       [Number(limit), offset]
     );
