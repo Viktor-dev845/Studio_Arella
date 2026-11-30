@@ -48,10 +48,8 @@ interface CampaignRecord {
 const FILTER_STATUS_OPTIONS = [
   { key: 'active', label: 'Active' },
   { key: 'pending', label: 'Pending' },
-  { key: 'ended', label: 'Ended' },
   { key: 'cancelled', label: 'Cancelled' },
-  { key: 'paused', label: 'Paused' },
-  { key: 'all', label: 'All campaigns' },
+  { key: 'ended', label: 'Ended' },
 ];
 
 function formatNumber(val?: number | string | null) {
@@ -149,11 +147,7 @@ export default function AdminCampaignsPage() {
   };
 
   const handleApplyFilters = () => {
-    if (draftStatusFilters.includes('all')) {
-      setActiveStatusFilters([]);
-    } else {
-      setActiveStatusFilters([...draftStatusFilters]);
-    }
+    setActiveStatusFilters([...draftStatusFilters]);
     setCurrentPage(1);
     setFilterOpen(false);
   };
@@ -651,7 +645,7 @@ export default function AdminCampaignsPage() {
         </div>
       </div>
 
-      {/* ── MODAL 1: FILTER POPUP (Consistent Figma Filter Popup Spec) ── */}
+      {/* ── MODAL 1: FILTER POPUP (Exact Figma 383x433px Spec) ── */}
       {filterOpen && (
         <div
           onClick={() => setFilterOpen(false)}
@@ -659,16 +653,16 @@ export default function AdminCampaignsPage() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[383px] min-h-[433px] bg-white rounded-[20px] p-5 shadow-2xl flex flex-col justify-between animate-in fade-in zoom-in-95 font-sans"
+            className="w-full max-w-[383px] min-h-[433px] bg-white rounded-[20px] px-5 pt-5 pb-[56px] shadow-2xl flex flex-col justify-between animate-in fade-in zoom-in-95 font-sans"
           >
             <div>
               <h2 className="text-[20px] font-semibold leading-[30px] text-[#16151C]">
                 Filter
               </h2>
 
-              <div className="w-full border-t border-[rgba(162,161,168,0.1)] mt-4 mb-7" />
+              <div className="w-full border-t border-[rgba(162,161,168,0.1)] mt-4 mb-[21px]" />
 
-              {/* Search Filter Input */}
+              {/* Search Filter Input (343x50px, radius 10px) */}
               <div className="flex items-center gap-[10px] h-[50px] px-4 border border-[rgba(162,161,168,0.1)] rounded-[10px] focus-within:border-[#FED757] transition-colors">
                 <Search size={22} className="text-[#16151C] shrink-0 stroke-[1.7]" />
                 <input
@@ -680,13 +674,13 @@ export default function AdminCampaignsPage() {
                 />
               </div>
 
-              {/* Status Checkboxes */}
-              <div className="mt-5 space-y-4">
+              {/* All campaign Checkboxes (exact 2x2 order: Active, Pending / Cancelled, Ended) */}
+              <div className="mt-[19px] space-y-4">
                 <h3 className="text-[16px] font-semibold leading-6 text-[#16151C]">
-                  All campaigns
+                  All campaign
                 </h3>
 
-                <div className="grid grid-cols-2 gap-x-[30px] gap-y-[12px]">
+                <div className="grid grid-cols-2 gap-x-[30px] gap-y-[10px] max-w-[260px]">
                   {visibleFilterOptions.map((opt) => {
                     const isChecked = draftStatusFilters.includes(opt.key);
                     return (
@@ -697,7 +691,7 @@ export default function AdminCampaignsPage() {
                         className="flex items-center gap-[10px] text-left cursor-pointer group select-none"
                       >
                         <span
-                          className={`w-6 h-6 rounded-[6px] flex items-center justify-center shrink-0 transition-all ${
+                          className={`w-6 h-6 rounded-[4px] flex items-center justify-center shrink-0 transition-all ${
                             isChecked
                               ? 'bg-[#FED757] border border-[#FED757]'
                               : 'bg-white border-[1.5px] border-[rgba(162,161,168,0.2)] group-hover:border-[#FED757]'
