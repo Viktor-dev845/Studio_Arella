@@ -300,12 +300,84 @@ export default function AdminCreativeRequestsPage() {
     setBriefImageIndex(0);
   }, [selectedRequest]);
 
-  // Inbox invoice modal
+  // Inbox invoice modal (Figma Frame 2121459601 — live editable invoice sheet)
+  interface InvoiceLineItem {
+    id: string;
+    description: string;
+    qty: number;
+    amount: number;
+  }
+
   const [invoiceTarget, setInvoiceTarget] = useState<CreativeRequestRecord | null>(null);
-  const [invoiceAmount, setInvoiceAmount] = useState('');
-  const [invoiceDueDate, setInvoiceDueDate] = useState('');
-  const [invoiceNote, setInvoiceNote] = useState('');
+  const [invoiceNumber, setInvoiceNumber] = useState('202501');
+  const [invoiceIssuedOn, setInvoiceIssuedOn] = useState('August 5, 2025.');
+  const [invoicePaymentDue, setInvoicePaymentDue] = useState('August 12, 2025.');
+  const [invoiceCurrency, setInvoiceCurrency] = useState<'USD' | 'NGN'>('USD');
+  const [invoiceLineItems, setInvoiceLineItems] = useState<InvoiceLineItem[]>([
+    { id: 'li-1', description: 'Line Item 1', qty: 1, amount: 4000 },
+  ]);
   const [sendingInvoice, setSendingInvoice] = useState(false);
+
+  const openInvoiceModal = (reqItem: CreativeRequestRecord) => {
+    const today = new Date();
+    const due = new Date(today.getTime() + 7 * 24 * 60 * 60 * 1000);
+    const fmt = (d: Date) =>
+      `${d.toLocaleString('en-US', { month: 'long' })} ${d.getDate()}, ${d.getFullYear()}.`;
+
+    setInvoiceTarget(reqItem);
+    setInvoiceNumber(reqItem.isMock ? '202501' : `${today.getFullYear()}${String(today.getMonth() + 1).padStart(2, '0')}`);
+    setInvoiceIssuedOn(reqItem.isMock ? 'August 5, 2025.' : fmt(today));
+    setInvoicePaymentDue(reqItem.isMock ? 'August 12, 2025.' : fmt(due));
+    setInvoiceCurrency(reqItem.isMock ? 'USD' : 'NGN');
+    setInvoiceLineItems([
+      {
+        id: 'li-1',
+        description: reqItem.isMock ? 'Line Item 1' : formatServiceLabel(reqItem),
+        qty: 1,
+        amount: reqItem.isMock ? 4000 : 150000,
+      },
+    ]);
+    setOpenActionId(null);
+  };
+
+  const invoiceSubtotal = useMemo(
+    () =>
+      invoiceLineItems.reduce(
+        (sum, item) => sum + (Number(item.qty) || 0) * (Number(item.amount) || 0),
+        0
+      ),
+    [invoiceLineItems]
+  );
+
+  const updateLineItem = (
+    id: string,
+    field: 'description' | 'qty' | 'amount',
+    value: string
+  ) => {
+    setInvoiceLineItems((prev) =>
+      prev.map((item) => {
+        if (item.id !== id) return item;
+        if (field === 'description') return { ...item, description: value };
+        const num = parseFloat(value);
+        return { ...item, [field]: isNaN(num) ? 0 : Math.max(0, num) };
+      })
+    );
+  };
+
+  const addLineItem = () => {
+    setInvoiceLineItems((prev) => [
+      ...prev,
+      {
+        id: `li-${Date.now()}`,
+        description: `Line Item ${prev.length + 1}`,
+        qty: 1,
+        amount: 0,
+      },
+    ]);
+  };
+
+  const formatMoney = (n: number) =>
+    n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   const fetchRequests = () => {
     setLoading(true);
@@ -393,14 +465,17 @@ export default function AdminCreativeRequestsPage() {
     }
   };
 
-  const handleSendInvoice = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSendInvoice = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
     if (!invoiceTarget) return;
-    const amt = parseFloat(invoiceAmount);
-    if (!amt || amt <= 0) {
-      toast('Please enter a valid invoice amount', 'error');
+    if (invoiceSubtotal <= 0) {
+      toast('Please enter a valid invoice amount greater than 0', 'error');
       return;
     }
+
+    const itemsSummary = invoiceLineItems
+      .map((li) => `${li.description} (x${li.qty}: ${formatMoney(li.qty * li.amount)} ${invoiceCurrency})`)
+      .join('; ');
 
     setSendingInvoice(true);
     if (invoiceTarget.isMock || usingMockData) {
@@ -408,26 +483,23 @@ export default function AdminCreativeRequestsPage() {
       setRequests((prev) =>
         prev.map((r) => (r.id === invoiceTarget.id ? { ...r, status: nextStatus } : r))
       );
-      toast(`Invoice of ₦${amt.toLocaleString()} sent to ${invoiceTarget.business_name}'s inbox`, 'success');
+      toast(
+        `Invoice #${invoiceNumber} (${formatMoney(invoiceSubtotal)} ${invoiceCurrency}) sent to ${invoiceTarget.business_name}'s inbox`,
+        'success'
+      );
       setInvoiceTarget(null);
-      setInvoiceAmount('');
-      setInvoiceDueDate('');
-      setInvoiceNote('');
       setSendingInvoice(false);
       return;
     }
 
     try {
       const res = await api.post(`/creative-requests/${invoiceTarget.id}/invoice`, {
-        amount: amt,
-        due_date: invoiceDueDate || undefined,
-        note: invoiceNote.trim() || undefined,
+        amount: invoiceSubtotal,
+        due_date: invoicePaymentDue,
+        note: `Invoice #${invoiceNumber} (${invoiceCurrency}) — ${itemsSummary}`,
       });
       toast(res.data?.message || 'Invoice sent to client inbox', 'success');
       setInvoiceTarget(null);
-      setInvoiceAmount('');
-      setInvoiceDueDate('');
-      setInvoiceNote('');
       fetchRequests();
     } catch (err: any) {
       toast(err?.response?.data?.message || 'Failed to send invoice', 'error');
@@ -815,13 +887,7 @@ export default function AdminCreativeRequestsPage() {
                             </button>
                             <button
                               type="button"
-                              onClick={() => {
-                                setInvoiceTarget(reqItem);
-                                setInvoiceAmount('');
-                                setInvoiceDueDate('');
-                                setInvoiceNote('');
-                                setOpenActionId(null);
-                              }}
+                              onClick={() => openInvoiceModal(reqItem)}
                               className="w-full px-4 py-2 text-[13px] text-[#101828] hover:bg-slate-50 transition-colors cursor-pointer text-left"
                             >
                               Inbox invoice
@@ -1155,96 +1221,246 @@ export default function AdminCreativeRequestsPage() {
         </div>
       )}
 
-      {/* ── MODAL: INBOX INVOICE ── */}
+      {/* ── MODAL: INBOX INVOICE (Exact Figma Frame 2121459601: 625px, radius 32px) ── */}
       {invoiceTarget && (
         <div
           onClick={() => setInvoiceTarget(null)}
-          className="fixed inset-0 bg-black/25 backdrop-blur-md z-50 flex items-center justify-center p-4"
+          className="fixed inset-0 bg-black/20 backdrop-blur-md z-50 flex items-center justify-center p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md bg-white rounded-[20px] p-6 shadow-2xl space-y-5 animate-in fade-in zoom-in-95"
+            className="w-full max-w-[625px] bg-white rounded-[32px] shadow-2xl overflow-hidden max-h-[94vh] flex flex-col animate-in fade-in zoom-in-95 font-sans"
           >
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div>
-                <h3 className="text-lg font-semibold text-[#16151C]">Inbox Invoice</h3>
-                <p className="text-xs text-[#788B9A] mt-0.5">
-                  Send invoice directly to {invoiceTarget.business_name}
-                </p>
-              </div>
+            {/* Top Header: Back Arrow | Centered "Inbox invoice" | Close X */}
+            <div className="px-6 sm:px-7 pt-7 pb-4 flex items-center justify-between gap-4">
               <button
                 type="button"
                 onClick={() => setInvoiceTarget(null)}
-                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-full cursor-pointer"
+                className="p-1.5 text-[#000000] hover:bg-slate-100 rounded-full transition-colors cursor-pointer"
+                aria-label="Back to creative requests"
               >
-                <X size={18} />
+                <ArrowLeft size={22} className="stroke-[2.5]" />
+              </button>
+
+              <h2 className="text-[20px] font-medium leading-[30px] tracking-[-0.01em] text-[#101828] text-center">
+                Inbox invoice
+              </h2>
+
+              <button
+                type="button"
+                onClick={() => setInvoiceTarget(null)}
+                className="p-1.5 text-[#344053] hover:bg-slate-100 rounded-full transition-colors cursor-pointer"
+                aria-label="Close invoice modal"
+              >
+                <X size={22} className="stroke-[2]" />
               </button>
             </div>
 
-            <form onSubmit={handleSendInvoice} className="space-y-4 text-xs">
-              <div className="p-3 bg-[#F1F4FA] rounded-xl space-y-1">
-                <div className="font-semibold text-[#101828]">{formatServiceLabel(invoiceTarget)}</div>
-                <div className="text-[#788B9A]">
-                  Client: {invoiceTarget.business_name} ({invoiceTarget.user_email || 'No email'})
+            {/* Scrollable Invoice Document Body */}
+            <form
+              onSubmit={handleSendInvoice}
+              className="px-4 sm:px-6 pt-6 pb-9 overflow-y-auto flex-1 flex flex-col justify-between gap-10"
+            >
+              {/* Inner Invoice Card (595px max, radius 22px) */}
+              <div className="w-full max-w-[595px] mx-auto bg-white rounded-[22px] space-y-2.5">
+                {/* Soft Slate-Blue Invoice Header Card (#F2F5F9, radius 12px, p-5) */}
+                <div className="bg-[#F2F5F9] rounded-[12px] p-5 space-y-5">
+                  {/* Top Row: Invoice & Invoice No. */}
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="text-[20px] font-bold leading-[26px] text-[#121722]">
+                      Invoice
+                    </div>
+
+                    <div className="flex flex-col items-end gap-1">
+                      <span className="text-[10px] font-normal leading-[13px] text-[#60737D]">
+                        Invoice No.
+                      </span>
+                      <input
+                        type="text"
+                        value={invoiceNumber}
+                        onChange={(e) => setInvoiceNumber(e.target.value)}
+                        aria-label="Invoice number"
+                        className="w-24 text-right text-[13px] font-bold leading-[17px] text-[#121722] bg-transparent outline-none focus:bg-white/70 rounded px-1 -mr-1 transition-colors"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Bottom Row: Billed To & Issued/Due Dates */}
+                  <div className="flex items-start justify-between gap-4">
+                    {/* Billed To */}
+                    <div className="space-y-2">
+                      <div className="text-[10px] font-normal leading-[13px] text-[#60737D]">
+                        Billed To:
+                      </div>
+                      <div className="space-y-1">
+                        <div className="text-[14px] font-semibold leading-[18px] text-[#121722]">
+                          {invoiceTarget.isMock
+                            ? 'Bemsoft Global'
+                            : invoiceTarget.business_name || invoiceTarget.user_name || 'Bemsoft Global'}
+                        </div>
+                        <div className="text-[10px] font-normal leading-[13px] text-[#121722]">
+                          {invoiceTarget.isMock
+                            ? 'Finbars road, Umuahia, Abia state'
+                            : invoiceTarget.user_email || 'Finbars road, Umuahia, Abia state'}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Dates */}
+                    <div className="flex flex-col items-end gap-3 text-right">
+                      <div className="flex flex-col items-end gap-0.5">
+                        <span className="text-[10px] font-normal leading-[13px] text-[#60737D]">
+                          Issued on
+                        </span>
+                        <input
+                          type="text"
+                          value={invoiceIssuedOn}
+                          onChange={(e) => setInvoiceIssuedOn(e.target.value)}
+                          aria-label="Issued on date"
+                          className="w-28 text-right text-[10px] font-normal leading-[13px] text-[#121722] bg-transparent outline-none focus:bg-white/70 rounded px-1 -mr-1 transition-colors"
+                        />
+                      </div>
+
+                      <div className="flex flex-col items-end gap-0.5">
+                        <span className="text-[10px] font-normal leading-[13px] text-[#60737D]">
+                          Payment Due
+                        </span>
+                        <input
+                          type="text"
+                          value={invoicePaymentDue}
+                          onChange={(e) => setInvoicePaymentDue(e.target.value)}
+                          aria-label="Payment due date"
+                          className="w-28 text-right text-[10px] font-normal leading-[13px] text-[#121722] bg-transparent outline-none focus:bg-white/70 rounded px-1 -mr-1 transition-colors"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Line Items Table Header */}
+                <div className="flex items-center justify-between gap-4 px-5 pt-5 pb-1">
+                  <div className="flex-1 text-[13px] font-bold leading-[17px] text-[#121722]">
+                    Description
+                  </div>
+                  <div className="w-12 text-right text-[10px] font-normal leading-[13px] text-[#60737D]">
+                    Qty.
+                  </div>
+                  <div className="w-24 text-right text-[10px] font-normal leading-[13px] text-[#60737D]">
+                    Amount
+                  </div>
+                  <div className="w-24 text-right text-[10px] font-normal leading-[13px] text-[#60737D]">
+                    Total
+                  </div>
+                </div>
+
+                {/* Editable Line Items List */}
+                <div className="px-5 pt-2 pb-4 min-h-[106px] space-y-3">
+                  {invoiceLineItems.map((item) => {
+                    const lineTotal = (Number(item.qty) || 0) * (Number(item.amount) || 0);
+                    return (
+                      <div
+                        key={item.id}
+                        className="flex items-center justify-between gap-4 group"
+                      >
+                        <input
+                          type="text"
+                          value={item.description}
+                          onChange={(e) =>
+                            updateLineItem(item.id, 'description', e.target.value)
+                          }
+                          aria-label="Line item description"
+                          className="flex-1 text-[11px] font-normal leading-[14px] text-[#121722] bg-transparent outline-none focus:bg-[#F2F5F9]/70 rounded px-1 -ml-1 py-0.5 transition-colors"
+                        />
+
+                        <input
+                          type="number"
+                          min="1"
+                          value={item.qty}
+                          onChange={(e) => updateLineItem(item.id, 'qty', e.target.value)}
+                          aria-label="Line item quantity"
+                          className="w-12 text-right text-[11px] font-normal leading-[14px] text-[#60737D] bg-transparent outline-none focus:bg-[#F2F5F9]/70 rounded px-1 py-0.5 transition-colors"
+                        />
+
+                        <input
+                          type="number"
+                          min="0"
+                          step="any"
+                          value={item.amount}
+                          onChange={(e) =>
+                            updateLineItem(item.id, 'amount', e.target.value)
+                          }
+                          aria-label="Line item unit amount"
+                          className="w-24 text-right text-[11px] font-normal leading-[14px] text-[#60737D] bg-transparent outline-none focus:bg-[#F2F5F9]/70 rounded px-1 py-0.5 transition-colors"
+                        />
+
+                        <div className="w-24 text-right text-[11px] font-normal leading-[14px] text-[#121722] tabular-nums">
+                          {formatMoney(lineTotal)}
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  {/* Subtle inline button to add another line item without breaking clean Figma look */}
+                  <button
+                    type="button"
+                    onClick={addLineItem}
+                    className="text-[10px] font-medium text-[#60737D]/70 hover:text-[#D4AF37] transition-colors cursor-pointer pt-1"
+                  >
+                    + Add line item
+                  </button>
+                </div>
+
+                {/* Footer Summary Row: 1px #F2F5F9 Divider + 243px #F2F5F9 Total Box */}
+                <div className="flex items-start px-5 pt-2">
+                  {/* Left Horizontal Divider */}
+                  <div className="flex-1 h-[1px] bg-[#F2F5F9]" />
+
+                  {/* Right Summary Box (border-radius: 0px 12px 12px 12px) */}
+                  <div className="w-full max-w-[243px] bg-[#F2F5F9] rounded-tr-[12px] rounded-br-[12px] rounded-bl-[12px] p-5 space-y-2.5">
+                    {/* Subtotal */}
+                    <div className="flex items-center justify-between gap-4">
+                      <span className="text-[10px] font-normal leading-[13px] text-[#60737D]">
+                        Subtotal
+                      </span>
+                      <span className="text-[11px] font-normal leading-[14px] text-[#121722] tabular-nums">
+                        {formatMoney(invoiceSubtotal)}
+                      </span>
+                    </div>
+
+                    {/* Total (Currency) */}
+                    <div className="flex items-center justify-between gap-4">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setInvoiceCurrency((c) => (c === 'USD' ? 'NGN' : 'USD'))
+                        }
+                        title="Click to switch currency (USD / NGN)"
+                        className="inline-flex items-center gap-1 text-[10px] leading-[13px] text-[#60737D] hover:text-[#121722] cursor-pointer transition-colors"
+                      >
+                        <span>Total</span>
+                        <span className="inline-flex items-center gap-0.5">
+                          <span>(</span>
+                          <span className="font-medium text-[#121722]">{invoiceCurrency}</span>
+                          <span>)</span>
+                        </span>
+                      </button>
+
+                      <span className="text-[16px] font-bold leading-[21px] text-[#121722] tabular-nums">
+                        {formatMoney(invoiceSubtotal)}
+                      </span>
+                    </div>
+                  </div>
                 </div>
               </div>
 
-              <div>
-                <label className="block text-[#16151C] font-medium mb-1.5">
-                  Invoice Amount (NGN)
-                </label>
-                <input
-                  type="number"
-                  min="1"
-                  step="any"
-                  required
-                  placeholder="e.g. 150000"
-                  value={invoiceAmount}
-                  onChange={(e) => setInvoiceAmount(e.target.value)}
-                  className="w-full px-3.5 py-2.5 border border-[#D7D7D7] rounded-[10px] text-sm text-[#101828] outline-none focus:border-[#D4AF37]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[#16151C] font-medium mb-1.5">
-                  Due Date (Optional)
-                </label>
-                <input
-                  type="date"
-                  value={invoiceDueDate}
-                  onChange={(e) => setInvoiceDueDate(e.target.value)}
-                  className="w-full px-3.5 py-2.5 border border-[#D7D7D7] rounded-[10px] text-sm text-[#101828] outline-none focus:border-[#D4AF37]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[#16151C] font-medium mb-1.5">
-                  Message / Payment Note
-                </label>
-                <textarea
-                  rows={3}
-                  placeholder="Include deliverables summary or turnaround timeline..."
-                  value={invoiceNote}
-                  onChange={(e) => setInvoiceNote(e.target.value)}
-                  className="w-full px-3.5 py-2.5 border border-[#D7D7D7] rounded-[10px] text-sm text-[#101828] outline-none focus:border-[#D4AF37] resize-none"
-                />
-              </div>
-
-              <div className="flex items-center gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setInvoiceTarget(null)}
-                  className="flex-1 h-[44px] bg-white hover:bg-slate-50 border border-[#D7D7D7] rounded-[10px] text-sm font-medium text-[#16151C] cursor-pointer"
-                >
-                  Cancel
-                </button>
+              {/* Bottom Gold CTA Button (510x56px, #D4AF37, radius 6px) */}
+              <div className="w-full max-w-[510px] mx-auto pt-2">
                 <button
                   type="submit"
                   disabled={sendingInvoice}
-                  className="flex-1 h-[44px] bg-[#FED757] hover:bg-[#fecb2e] rounded-[8px] text-sm font-semibold text-[#000000] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                  className="w-full h-[56px] bg-[#D4AF37] hover:bg-[#c5a028] rounded-[6px] text-[16px] font-medium leading-[21px] text-[#000000] flex items-center justify-center transition-all cursor-pointer active:scale-[0.99] disabled:opacity-50"
                 >
-                  <Send size={14} />
-                  <span>{sendingInvoice ? 'Sending...' : 'Send Invoice'}</span>
+                  {sendingInvoice ? 'Sending invoice...' : 'Send invoice'}
                 </button>
               </div>
             </form>
