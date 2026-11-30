@@ -2,7 +2,7 @@ import { Request, Response, NextFunction, RequestHandler } from 'express';
 import pool from '../db/pool';
 import { AuthRequest } from '../middleware/auth';
 import { sendCreativeRequestAdminAlert } from '../services/emailService';
-import { notifyAdmins } from '../services/notificationService';
+import { notifyAdmins, createNotification } from '../services/notificationService';
 
 
 export const submitCreativeRequest : RequestHandler = async (req, res) => {
@@ -116,5 +116,72 @@ export const updateCreativeRequestStatus : RequestHandler = async (req, res) => 
     res.json(result.rows[0]);
   } catch (err: any) {
     res.status(500).json({ message: 'Server error' });
+  }
+};
+
+export const sendCreativeRequestInvoice: RequestHandler = async (req, res) => {
+  const authReq = req as AuthRequest;
+  if (authReq.user?.role !== 'admin') {
+    res.status(403).json({ message: 'Admin only' });
+    return;
+  }
+  try {
+    const { id } = req.params;
+    const { amount, due_date, note } = req.body;
+    const numAmount = Number(amount);
+
+    if (!numAmount || isNaN(numAmount) || numAmount <= 0) {
+      res.status(400).json({ message: 'Valid invoice amount is required' });
+      return;
+    }
+
+    const reqRes = await pool.query(
+      `SELECT cr.*, u.name as user_name, u.email as user_email
+       FROM creative_requests cr
+       LEFT JOIN users u ON cr.user_id = u.id
+       WHERE cr.id = $1`,
+      [id]
+    );
+
+    const requestRow = reqRes.rows[0];
+    if (!requestRow) {
+      res.status(404).json({ message: 'Creative request not found' });
+      return;
+    }
+
+    const invoiceRef = `INV-CR-${Date.now().toString().slice(-6)}`;
+    const invoiceSummary = `Invoice ${invoiceRef}: ₦${numAmount.toLocaleString()}${due_date ? ` (Due: ${due_date})` : ''}${note ? ` — ${note}` : ''}`;
+
+    const nextStatus = requestRow.status === 'pending' ? 'in_progress' : requestRow.status;
+    const updatedRes = await pool.query(
+      `UPDATE creative_requests
+       SET status = $1,
+           admin_notes = CASE
+             WHEN admin_notes IS NULL OR admin_notes = '' THEN $2
+             ELSE admin_notes || E'\n' || $2
+           END
+       WHERE id = $3
+       RETURNING *`,
+      [nextStatus, invoiceSummary, id]
+    );
+
+    if (requestRow.user_id) {
+      createNotification({
+        user_id: requestRow.user_id,
+        type: 'creative_invoice',
+        title: `Creative Service Invoice (${invoiceRef})`,
+        body: `Studio Arella sent an invoice of ₦${numAmount.toLocaleString()} for your "${requestRow.ad_type || 'creative'}" request (${requestRow.business_name}).${note ? ` Note: ${note}` : ''}`,
+        link: '/finances',
+      });
+    }
+
+    res.json({
+      message: `Invoice ${invoiceRef} (₦${numAmount.toLocaleString()}) sent to ${requestRow.business_name || requestRow.user_name || 'client'}'s inbox.`,
+      invoice_ref: invoiceRef,
+      request: updatedRes.rows[0],
+    });
+  } catch (err: any) {
+    console.error('sendCreativeRequestInvoice error:', err);
+    res.status(500).json({ message: 'Failed to send invoice' });
   }
 };

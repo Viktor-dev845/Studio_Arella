@@ -30,7 +30,7 @@ import { getPlatformStats, getAllUsers, getAllBookings, getAllCampaigns, getAllS
 import { getPlans, getBaseRate } from '../controllers/pricingController';
 import { initializePayment, initializeCreditPayment, initializeCardLinking, verifyPayment, monnifyWebhook, devBypassPayment, payFromWallet, createReservedAccount, getSavedCards, deleteSavedCard, chargeCard, submitChargeOtp, chargeAuthorization, fundCampaignCharge, fundCampaignChargeAuthorization, topupCharge, topupChargeAuthorization, addCardVerification } from '../controllers/paymentController';
 import { getNotifications, markRead, markAllRead, deleteNotification, getUnreadCount } from '../controllers/notificationController';
-import { submitCreativeRequest, getMyCreativeRequests, getAllCreativeRequests, updateCreativeRequestStatus } from '../controllers/creativeController';
+import { submitCreativeRequest, getMyCreativeRequests, getAllCreativeRequests, updateCreativeRequestStatus, sendCreativeRequestInvoice } from '../controllers/creativeController';
 import { submitTicket, getMyTickets } from '../controllers/supportController';
 import { getAvailability, reserveSlot, reserveSeries, paySeriesFromWallet, getMyBookings, extendPodcastBooking, cancelPodcastBooking } from '../controllers/podcastController';
 import { createShow, getShow, getAllShows, getMyShows, createEpisode } from '../controllers/podcastShowController';
@@ -250,6 +250,7 @@ router.post('/creative-requests', authenticate, submitCreativeRequest);
 router.get('/creative-requests/mine', authenticate, getMyCreativeRequests);
 router.get('/creative-requests/all', authenticate, getAllCreativeRequests);
 router.put('/creative-requests/:id/status', authenticate, updateCreativeRequestStatus);
+router.post('/creative-requests/:id/invoice', authenticate, sendCreativeRequestInvoice);
 
 router.post('/support/tickets', authenticate, submitTicket);
 router.get('/support/tickets/mine', authenticate, getMyTickets);

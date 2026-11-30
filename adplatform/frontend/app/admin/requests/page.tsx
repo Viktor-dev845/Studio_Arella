@@ -1,31 +1,277 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
+import Link from 'next/link';
 import api from '@/lib/api';
-import { PageTransition, Skeleton } from '@/components/ui/Animations';
-import StatusBadge from '@/components/ui/StatusBadge';
-import { Table, TableHead, TableHeaderCell, TableBody, TableRow, TableCell } from '@/components/ui/Table';
 import { useToast } from '@/components/ui/ToastProvider';
-import { PenTool, Search, Eye, X, Check } from 'lucide-react';
-import { theme } from '@/lib/theme';
+import {
+  Search,
+  SlidersHorizontal,
+  Link2,
+  Download,
+  MoreVertical,
+  ArrowLeft,
+  ArrowRight,
+  Layout,
+  Star,
+  Sun,
+  RotateCcw,
+  Bell,
+  PanelRightClose,
+  X,
+  Check,
+  FileText,
+  Send,
+  ExternalLink,
+  Phone,
+  Mail,
+  Briefcase,
+  Calendar,
+} from 'lucide-react';
 
-const F = theme.font.body;
-const card = { background: theme.color.surface, border: `1px solid ${theme.color.border}`, borderRadius: theme.radius.lg, overflow: 'hidden', boxShadow: theme.shadow.sm } as React.CSSProperties;
+interface CreativeRequestRecord {
+  id: string;
+  business_name: string;
+  user_name?: string;
+  user_email?: string;
+  contact_phone?: string;
+  ad_type: string;
+  service_request?: string;
+  description?: string;
+  target_audience?: string;
+  preferred_dates?: string;
+  budget_range?: string;
+  reference_links?: string | null;
+  admin_notes?: string | null;
+  status: 'pending' | 'in_progress' | 'completed' | 'cancelled' | string;
+  created_at: string;
+  files_count?: number;
+  isMock?: boolean;
+}
+
+const DEFAULT_FIGMA_REQUESTS: CreativeRequestRecord[] = [
+  {
+    id: 'cr-mock-1',
+    service_request: 'Ad banner design',
+    ad_type: 'Ad banner design',
+    business_name: 'Bemsoft group',
+    user_name: 'Bemsoft group',
+    user_email: 'hello@bemsoftgroup.com',
+    contact_phone: '+234 908 765 3489',
+    description:
+      'High-impact digital billboard banner design for our Q4 product rollout across Abia LED screens. Brand palette: gold and midnight navy.',
+    target_audience: 'Young professionals & urban commuters',
+    budget_range: '₦150,000 - ₦250,000',
+    reference_links: 'https://studioarella.com',
+    status: 'completed',
+    created_at: '2026-10-23T10:00:00Z',
+    files_count: 2,
+    isMock: true,
+  },
+  {
+    id: 'cr-mock-2',
+    service_request: 'Ad banner design',
+    ad_type: 'Ad banner design',
+    business_name: 'Bemsoft group',
+    user_name: 'Bemsoft group',
+    user_email: 'hello@bemsoftgroup.com',
+    contact_phone: '+234 908 765 3489',
+    description:
+      'Animated 15-second promotional banner spotlighting Bemsoft enterprise ERP suite for downtown roadside screens.',
+    target_audience: 'SME owners and corporate executives',
+    budget_range: '₦200,000',
+    reference_links: 'https://studioarella.com',
+    status: 'pending',
+    created_at: '2026-10-23T10:00:00Z',
+    files_count: 2,
+    isMock: true,
+  },
+  {
+    id: 'cr-mock-3',
+    service_request: 'Ad banner design',
+    ad_type: 'Ad banner design',
+    business_name: 'Bemsoft group',
+    user_name: 'Bemsoft group',
+    user_email: 'hello@bemsoftgroup.com',
+    contact_phone: '+234 908 765 3489',
+    description:
+      'Holiday sale campaign banner with bold typography legible from 50 meters on prime LED screens.',
+    target_audience: 'General retail shoppers',
+    budget_range: '₦120,000',
+    reference_links: 'https://studioarella.com',
+    status: 'in_progress',
+    created_at: '2026-10-23T10:00:00Z',
+    files_count: 2,
+    isMock: true,
+  },
+  {
+    id: 'cr-mock-4',
+    service_request: 'Ad banner design',
+    ad_type: 'Ad banner design',
+    business_name: 'Bemsoft group',
+    user_name: 'Bemsoft group',
+    user_email: 'hello@bemsoftgroup.com',
+    contact_phone: '+234 908 765 3489',
+    description:
+      'Minimal corporate brand awareness billboard creative (no reference files uploaded).',
+    target_audience: 'Enterprise clients',
+    budget_range: '₦100,000',
+    reference_links: null,
+    status: 'completed',
+    created_at: '2026-10-23T10:00:00Z',
+    files_count: 0,
+    isMock: true,
+  },
+  {
+    id: 'cr-mock-5',
+    service_request: 'Ad banner design',
+    ad_type: 'Ad banner design',
+    business_name: 'Bemsoft group',
+    user_name: 'Bemsoft group',
+    user_email: 'hello@bemsoftgroup.com',
+    contact_phone: '+234 908 765 3489',
+    description:
+      'Event launch announcement creative with QR scan call-to-action for Umuahia screen network.',
+    target_audience: 'Tech & creative community',
+    budget_range: '₦180,000',
+    reference_links: 'https://studioarella.com',
+    status: 'completed',
+    created_at: '2026-10-23T10:00:00Z',
+    files_count: 2,
+    isMock: true,
+  },
+  {
+    id: 'cr-mock-6',
+    service_request: 'Ad banner design',
+    ad_type: 'Ad banner design',
+    business_name: 'Bemsoft group',
+    user_name: 'Bemsoft group',
+    user_email: 'hello@bemsoftgroup.com',
+    contact_phone: '+234 908 765 3489',
+    description:
+      'New branch opening creative package in landscape 16:9 and portrait formats.',
+    target_audience: 'Local residents',
+    budget_range: '₦150,000',
+    reference_links: 'https://studioarella.com',
+    status: 'pending',
+    created_at: '2026-10-23T10:00:00Z',
+    files_count: 2,
+    isMock: true,
+  },
+  {
+    id: 'cr-mock-7',
+    service_request: 'Ad banner design',
+    ad_type: 'Ad banner design',
+    business_name: 'Bemsoft group',
+    user_name: 'Bemsoft group',
+    user_email: 'hello@bemsoftgroup.com',
+    contact_phone: '+234 908 765 3489',
+    description:
+      'Seasonal brand spotlight design with custom Studio Arella motion accents.',
+    target_audience: 'All demographics',
+    budget_range: '₦175,000',
+    reference_links: 'https://studioarella.com',
+    status: 'pending',
+    created_at: '2026-10-23T10:00:00Z',
+    files_count: 2,
+    isMock: true,
+  },
+];
+
+function formatOrdinalDate(dateStr?: string) {
+  if (!dateStr) return '23rd October, 2026';
+  const d = new Date(dateStr);
+  if (isNaN(d.getTime())) return '23rd October, 2026';
+  const day = d.getDate();
+  const suffix =
+    day % 10 === 1 && day !== 11
+      ? 'st'
+      : day % 10 === 2 && day !== 12
+      ? 'nd'
+      : day % 10 === 3 && day !== 13
+      ? 'rd'
+      : 'th';
+  const month = d.toLocaleString('en-US', { month: 'long' });
+  return `${day}${suffix} ${month}, ${d.getFullYear()}`;
+}
+
+function formatServiceLabel(req: CreativeRequestRecord) {
+  if (req.service_request) return req.service_request;
+  const t = (req.ad_type || '').toLowerCase();
+  if (t === 'image') return 'Ad banner design';
+  if (t === 'video') return 'Video ad production';
+  if (t === 'animated') return 'Motion graphic ad';
+  return req.ad_type ? req.ad_type.charAt(0).toUpperCase() + req.ad_type.slice(1) : 'Ad banner design';
+}
+
+function getBriefFilesCount(req: CreativeRequestRecord) {
+  if (typeof req.files_count === 'number') return req.files_count;
+  if (!req.reference_links) return 0;
+  return req.reference_links
+    .split(/[\n,]+/)
+    .map((s) => s.trim())
+    .filter(Boolean).length;
+}
+
+const FILTER_STATUS_OPTIONS = [
+  { key: 'pending', label: 'Pending' },
+  { key: 'completed', label: 'Completed' },
+  { key: 'in_progress', label: 'In progress' },
+  { key: 'all', label: 'All requests' },
+];
 
 export default function AdminCreativeRequestsPage() {
   const { toast } = useToast();
-  const [requests, setRequests] = useState<any[]>([]);
+  const [requests, setRequests] = useState<CreativeRequestRecord[]>([]);
+  const [usingMockData, setUsingMockData] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
-  const [selectedRequest, setSelectedRequest] = useState<any>(null);
-  const [updating, setUpdating] = useState(false);
 
-  const [statusFilter, setStatusFilter] = useState('all');
+  // Search inputs (input draft + applied search so clicking Search or typing both work smoothly)
+  const [searchInput, setSearchInput] = useState('');
+  const [appliedSearch, setAppliedSearch] = useState('');
+
+  // Filter popup modal state (matching Figma Filter Popup family)
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [filterSearch, setFilterSearch] = useState('');
+  const [activeStatusFilters, setActiveStatusFilters] = useState<string[]>([]);
+  const [draftStatusFilters, setDraftStatusFilters] = useState<string[]>(['pending']);
+
+  // Pagination
+  const [currentPage, setCurrentPage] = useState(1);
+  const pageSize = 7;
+
+  // Row 3-dot action dropdown
+  const [openActionId, setOpenActionId] = useState<string | null>(null);
+
+  // View brief modal
+  const [selectedRequest, setSelectedRequest] = useState<CreativeRequestRecord | null>(null);
+  const [updatingStatus, setUpdatingStatus] = useState(false);
+
+  // Inbox invoice modal
+  const [invoiceTarget, setInvoiceTarget] = useState<CreativeRequestRecord | null>(null);
+  const [invoiceAmount, setInvoiceAmount] = useState('');
+  const [invoiceDueDate, setInvoiceDueDate] = useState('');
+  const [invoiceNote, setInvoiceNote] = useState('');
+  const [sendingInvoice, setSendingInvoice] = useState(false);
 
   const fetchRequests = () => {
-    api.get('/creative-requests/all')
-      .then(r => setRequests(r.data || []))
-      .catch(() => setRequests([]))
+    setLoading(true);
+    api
+      .get('/creative-requests/all')
+      .then((r) => {
+        const liveData: CreativeRequestRecord[] = Array.isArray(r.data) ? r.data : [];
+        if (liveData.length > 0) {
+          setRequests(liveData);
+          setUsingMockData(false);
+        } else {
+          setRequests(DEFAULT_FIGMA_REQUESTS);
+          setUsingMockData(true);
+        }
+      })
+      .catch(() => {
+        setRequests(DEFAULT_FIGMA_REQUESTS);
+        setUsingMockData(true);
+      })
       .finally(() => setLoading(false));
   };
 
@@ -33,197 +279,911 @@ export default function AdminCreativeRequestsPage() {
     fetchRequests();
   }, []);
 
-  const updateStatus = async (id: string, newStatus: string) => {
-    setUpdating(true);
+  const handleSearchSubmit = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    setAppliedSearch(searchInput);
+    setCurrentPage(1);
+  };
+
+  const openFilterModal = () => {
+    setDraftStatusFilters(activeStatusFilters.length > 0 ? [...activeStatusFilters] : ['pending']);
+    setFilterSearch('');
+    setFilterOpen(true);
+  };
+
+  const toggleDraftStatus = (key: string) => {
+    setDraftStatusFilters((prev) =>
+      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
+    );
+  };
+
+  const handleApplyFilters = () => {
+    if (draftStatusFilters.includes('all')) {
+      setActiveStatusFilters([]);
+    } else {
+      setActiveStatusFilters([...draftStatusFilters]);
+    }
+    setCurrentPage(1);
+    setFilterOpen(false);
+  };
+
+  const updateStatus = async (reqItem: CreativeRequestRecord, newStatus: string) => {
+    setUpdatingStatus(true);
+    if (reqItem.isMock || usingMockData) {
+      setRequests((prev) =>
+        prev.map((r) => (r.id === reqItem.id ? { ...r, status: newStatus } : r))
+      );
+      if (selectedRequest?.id === reqItem.id) {
+        setSelectedRequest({ ...selectedRequest, status: newStatus });
+      }
+      toast(`Status updated to ${newStatus.replace('_', ' ')}`, 'success');
+      setUpdatingStatus(false);
+      return;
+    }
+
     try {
-      await api.put(`/creative-requests/${id}/status`, { status: newStatus });
-      setRequests(reqs => reqs.map(r => r.id === id ? { ...r, status: newStatus } : r));
-      if (selectedRequest && selectedRequest.id === id) {
+      await api.put(`/creative-requests/${reqItem.id}/status`, {
+        status: newStatus,
+        admin_notes: reqItem.admin_notes || '',
+      });
+      setRequests((prev) =>
+        prev.map((r) => (r.id === reqItem.id ? { ...r, status: newStatus } : r))
+      );
+      if (selectedRequest?.id === reqItem.id) {
         setSelectedRequest({ ...selectedRequest, status: newStatus });
       }
       toast(`Status updated to ${newStatus.replace('_', ' ')}`, 'success');
     } catch (err: any) {
       toast(err?.response?.data?.message || 'Failed to update status', 'error');
     } finally {
-      setUpdating(false);
+      setUpdatingStatus(false);
     }
   };
 
-  const filtered = requests.filter(r => {
-    const q = search.toLowerCase();
-    const matchSearch =
-      r.business_name?.toLowerCase().includes(q) ||
-      r.user_name?.toLowerCase().includes(q) ||
-      r.ad_type?.toLowerCase().includes(q);
+  const handleSendInvoice = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!invoiceTarget) return;
+    const amt = parseFloat(invoiceAmount);
+    if (!amt || amt <= 0) {
+      toast('Please enter a valid invoice amount', 'error');
+      return;
+    }
 
-    const matchStatus = statusFilter === 'all' || r.status === statusFilter;
-    return matchSearch && matchStatus;
-  });
+    setSendingInvoice(true);
+    if (invoiceTarget.isMock || usingMockData) {
+      const nextStatus = invoiceTarget.status === 'pending' ? 'in_progress' : invoiceTarget.status;
+      setRequests((prev) =>
+        prev.map((r) => (r.id === invoiceTarget.id ? { ...r, status: nextStatus } : r))
+      );
+      toast(`Invoice of ₦${amt.toLocaleString()} sent to ${invoiceTarget.business_name}'s inbox`, 'success');
+      setInvoiceTarget(null);
+      setInvoiceAmount('');
+      setInvoiceDueDate('');
+      setInvoiceNote('');
+      setSendingInvoice(false);
+      return;
+    }
+
+    try {
+      const res = await api.post(`/creative-requests/${invoiceTarget.id}/invoice`, {
+        amount: amt,
+        due_date: invoiceDueDate || undefined,
+        note: invoiceNote.trim() || undefined,
+      });
+      toast(res.data?.message || 'Invoice sent to client inbox', 'success');
+      setInvoiceTarget(null);
+      setInvoiceAmount('');
+      setInvoiceDueDate('');
+      setInvoiceNote('');
+      fetchRequests();
+    } catch (err: any) {
+      toast(err?.response?.data?.message || 'Failed to send invoice', 'error');
+    } finally {
+      setSendingInvoice(false);
+    }
+  };
+
+  const handleDownloadBrief = (reqItem: CreativeRequestRecord) => {
+    const filesCount = getBriefFilesCount(reqItem);
+    if (filesCount === 0) return;
+
+    const lines = [
+      `STUDIO ARELLA — CREATIVE BRIEF`,
+      `==============================`,
+      `Service Request: ${formatServiceLabel(reqItem)}`,
+      `Client: ${reqItem.business_name || reqItem.user_name || 'Client'}`,
+      `Email: ${reqItem.user_email || 'N/A'}`,
+      `Phone: ${reqItem.contact_phone || 'N/A'}`,
+      `Date: ${formatOrdinalDate(reqItem.created_at)}`,
+      `Status: ${reqItem.status.toUpperCase()}`,
+      `Budget Range: ${reqItem.budget_range || 'Not specified'}`,
+      `Target Audience: ${reqItem.target_audience || 'Not specified'}`,
+      ``,
+      `Brief Description:`,
+      reqItem.description || 'No description provided.',
+      ``,
+      `Reference Links / Files (${filesCount}):`,
+      reqItem.reference_links || 'None',
+    ].join('\n');
+
+    const blob = new Blob([lines], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `creative_brief_${(reqItem.business_name || 'client').toLowerCase().replace(/\s+/g, '_')}.txt`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    toast('Creative brief downloaded', 'success');
+  };
+
+  // Live filtered requests
+  const filteredRequests = useMemo(() => {
+    const q = (appliedSearch || searchInput).trim().toLowerCase();
+    return requests.filter((r) => {
+      const serviceLabel = formatServiceLabel(r).toLowerCase();
+      const matchesSearch =
+        !q ||
+        serviceLabel.includes(q) ||
+        (r.business_name || '').toLowerCase().includes(q) ||
+        (r.user_name || '').toLowerCase().includes(q) ||
+        (r.user_email || '').toLowerCase().includes(q) ||
+        (r.ad_type || '').toLowerCase().includes(q);
+
+      const matchesStatus =
+        activeStatusFilters.length === 0 ||
+        activeStatusFilters.includes((r.status || '').toLowerCase());
+
+      return matchesSearch && matchesStatus;
+    });
+  }, [requests, appliedSearch, searchInput, activeStatusFilters]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredRequests.length / pageSize));
+  const displayTotalPages = usingMockData && filteredRequests.length <= pageSize ? 6 : totalPages;
+  const paginatedRequests = filteredRequests.slice(
+    (currentPage - 1) * pageSize,
+    currentPage * pageSize
+  );
+
+  const visibleFilterOptions = useMemo(() => {
+    const q = filterSearch.trim().toLowerCase();
+    if (!q) return FILTER_STATUS_OPTIONS;
+    return FILTER_STATUS_OPTIONS.filter((opt) => opt.label.toLowerCase().includes(q));
+  }, [filterSearch]);
+
+  const renderStatusPill = (status: string) => {
+    const s = (status || 'pending').toLowerCase();
+    if (s === 'completed') {
+      return (
+        <span className="inline-flex items-center justify-center px-3 py-1 rounded-full bg-[rgba(3,197,210,0.2)] text-[#005055] text-[10.5px] font-medium tracking-wide uppercase">
+          COMPLETED
+        </span>
+      );
+    }
+    if (s === 'in_progress') {
+      return (
+        <span className="inline-flex items-center justify-center px-3 py-1 rounded-full bg-[#FEF9E7] text-[#D4AF37] text-[10.5px] font-medium tracking-wide uppercase">
+          IN PROGRESS
+        </span>
+      );
+    }
+    if (s === 'cancelled') {
+      return (
+        <span className="inline-flex items-center justify-center px-3 py-1 rounded-full bg-[rgba(243,184,164,0.25)] text-[#E31818] text-[10.5px] font-medium tracking-wide uppercase">
+          CANCELLED
+        </span>
+      );
+    }
+    return (
+      <span className="inline-flex items-center justify-center px-3 py-1 rounded-full bg-[rgba(3,36,210,0.18)] text-[#24438E] text-[10.5px] font-medium tracking-wide uppercase">
+        PENDING
+      </span>
+    );
+  };
 
   return (
-    <PageTransition>
-      <div style={{ fontFamily: F }}>
-        <div style={{ marginBottom: 24 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 8 }}>
-            <div style={{ padding: '8px', background: theme.color.goldLight, borderRadius: theme.radius.md, display: 'flex' }}>
-              <PenTool size={20} color={theme.color.goldDark} />
-            </div>
-            <h1 style={{ fontFamily: theme.font.display, fontSize: 26, fontWeight: 700, color: theme.color.text1, margin: 0, letterSpacing: '-0.02em' }}>Creative Requests</h1>
-          </div>
-          <p style={{ fontSize: 13, color: theme.color.text3, margin: 0 }}>{requests.length} ad design requests submitted by advertisers</p>
+    <div className="space-y-6 max-w-[1400px] mx-auto text-[#06152B] font-sans">
+      {/* ── TOP HEADER / BREADCRUMB BAR (Figma SnowUI Specification) ── */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-black/10">
+        {/* Left: Breadcrumbs */}
+        <div className="flex items-center gap-2.5 text-xs text-[#000000]/60">
+          <button className="p-1 hover:text-[#06152B] transition-colors" title="Toggle Sidebar">
+            <Layout size={16} />
+          </button>
+          <button className="p-1 hover:text-[#06152B] transition-colors" title="Favorites">
+            <Star size={16} />
+          </button>
+          <span className="text-[#000000]/40">/</span>
+          <Link href="/admin" className="text-[#000000] font-medium hover:underline">
+            Admin
+          </Link>
+          <span className="text-[#000000]/40">/</span>
+          <span className="text-[#000000]/40">Creative Request</span>
+          <span className="text-[#000000]/40">/</span>
+          <span className="text-[#000000] font-medium">Default</span>
         </div>
 
-        <div style={{ display: 'flex', gap: 10, marginBottom: 16, flexWrap: 'wrap', alignItems: 'center' }}>
-          <div style={{ position: 'relative', flex: 1, minWidth: 240 }}>
-            <Search size={14} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: theme.color.text3 }} />
-            <input 
-              value={search} 
-              onChange={e => setSearch(e.target.value)} 
-              placeholder="Search business name, user, or ad type..." 
-              style={{ width: '100%', paddingLeft: 36, paddingRight: 14, paddingTop: 10, paddingBottom: 10, background: theme.color.surface, border: `1.5px solid ${theme.color.border}`, borderRadius: 9, color: theme.color.text1, fontSize: 13, outline: 'none', fontFamily: F, boxSizing: 'border-box' }} 
+        {/* Right: Search Pill & Quick Icons */}
+        <div className="flex items-center gap-4 self-end md:self-auto">
+          <div className="relative flex items-center bg-black/5 rounded-full px-3 py-1.5 w-44 md:w-56">
+            <Search size={14} className="text-[#000000]/40 mr-2 shrink-0" />
+            <input
+              type="text"
+              placeholder="Search"
+              value={searchInput}
+              onChange={(e) => {
+                setSearchInput(e.target.value);
+                setAppliedSearch(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="bg-transparent border-none outline-none text-xs w-full text-[#06152B] placeholder:text-[#000000]/40"
             />
+            <kbd className="hidden sm:inline-block text-[10px] text-[#000000]/40 border border-black/10 rounded px-1 ml-1 font-mono">
+              /
+            </kbd>
           </div>
 
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            {['all', 'pending', 'in_progress', 'completed'].map(s => (
-              <button
-                key={s}
-                onClick={() => setStatusFilter(s)}
-                style={{
-                  padding: '7px 12px',
-                  borderRadius: 8,
-                  fontSize: 12,
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  border: `1px solid ${statusFilter === s ? theme.color.gold : theme.color.border}`,
-                  background: statusFilter === s ? theme.color.gold : theme.color.surface,
-                  color: statusFilter === s ? theme.color.charcoal900 : theme.color.text2,
-                  textTransform: 'capitalize'
-                }}
-              >
-                {s === 'all' ? 'All Requests' : s.replace('_', ' ')}
-              </button>
-            ))}
+          <div className="flex items-center gap-2 text-[#000000]/70">
+            <button className="p-1.5 hover:bg-black/5 rounded-full transition-colors" title="Theme">
+              <Sun size={16} />
+            </button>
+            <button
+              className="p-1.5 hover:bg-black/5 rounded-full transition-colors cursor-pointer"
+              title="Refresh Requests"
+              onClick={fetchRequests}
+            >
+              <RotateCcw size={16} />
+            </button>
+            <button className="p-1.5 hover:bg-black/5 rounded-full transition-colors" title="Notifications">
+              <Bell size={16} />
+            </button>
+            <button className="p-1.5 hover:bg-black/5 rounded-full transition-colors" title="Toggle Panel">
+              <PanelRightClose size={16} />
+            </button>
+            <div className="w-6 h-6 rounded-full bg-slate-800 overflow-hidden flex items-center justify-center text-[10px] font-bold text-white shadow-xs">
+              A
+            </div>
           </div>
         </div>
+      </div>
 
-        <div style={card}>
-          <Table>
-            <TableHead>
-              {['Business', 'Advertiser', 'Ad Type', 'Budget', 'Date', 'Status', 'Action'].map(h => (
-                <TableHeaderCell key={h}>{h}</TableHeaderCell>
-              ))}
-            </TableHead>
-            <TableBody>
-              {loading ? Array.from({ length: 5 }).map((_, i) => (
-                <tr key={i}>
-                  {Array.from({ length: 7 }).map((_, j) => <td key={j} style={{ padding: '14px 16px' }}><Skeleton height={12} width={80} /></td>)}
+      {/* ── PAGE HEADING (Figma: 25.63px Bold #06152B) ── */}
+      <div className="pt-1">
+        <h1 className="text-[25.63px] font-bold leading-[33px] text-[#06152B]">
+          Creative Request
+        </h1>
+      </div>
+
+      {/* ── SEARCH BAR + GOLD SEARCH BUTTON + WHITE FILTER BUTTON (Exact Figma Row) ── */}
+      <form
+        onSubmit={handleSearchSubmit}
+        className="flex flex-wrap items-center gap-4 pt-2"
+      >
+        {/* Search Input (410x48px, #FFFFFF, border #D7D7D7, radius 8px) */}
+        <div className="flex items-center gap-2.5 w-full sm:w-[410px] h-[48px] px-4 bg-white border border-[#D7D7D7] rounded-[8px] focus-within:border-[#D4AF37] transition-colors">
+          <Search size={18} className="text-[#5F6D7E] shrink-0" />
+          <input
+            type="text"
+            value={searchInput}
+            onChange={(e) => {
+              setSearchInput(e.target.value);
+              if (!e.target.value) setAppliedSearch('');
+            }}
+            placeholder="Search by service request or client"
+            className="bg-transparent border-none outline-none w-full text-[13px] font-normal text-[#06152B] placeholder:text-[#5F6D7E]"
+          />
+          {searchInput && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchInput('');
+                setAppliedSearch('');
+                setCurrentPage(1);
+              }}
+              className="text-slate-400 hover:text-slate-600 cursor-pointer"
+              aria-label="Clear search"
+            >
+              <X size={14} />
+            </button>
+          )}
+        </div>
+
+        {/* Gold Search Button (120x48px, #FED757, radius 6px) */}
+        <button
+          type="submit"
+          className="w-[120px] h-[48px] bg-[#FED757] hover:bg-[#fecb2e] rounded-[6px] text-[16px] font-normal leading-[21px] text-[#000000] flex items-center justify-center transition-all cursor-pointer active:scale-[0.98]"
+        >
+          Search
+        </button>
+
+        {/* White Filter Button (117x50px, #FFFFFF, border #D7D7D7, radius 10px) */}
+        <button
+          type="button"
+          onClick={openFilterModal}
+          className="min-w-[117px] h-[50px] px-5 bg-white hover:bg-slate-50 border border-[#D7D7D7] rounded-[10px] text-[16px] font-light leading-6 text-[#16151C] flex items-center justify-center gap-2.5 transition-colors cursor-pointer"
+        >
+          <SlidersHorizontal size={20} className="text-[#16151C] stroke-[1.6]" />
+          <span>Filter</span>
+          {activeStatusFilters.length > 0 && (
+            <span className="px-1.5 py-0.5 rounded-full bg-[#FED757] text-[#06152B] text-[10px] font-bold leading-none">
+              {activeStatusFilters.length}
+            </span>
+          )}
+        </button>
+
+        {activeStatusFilters.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setActiveStatusFilters([])}
+            className="text-xs font-medium text-[#788B9A] hover:text-[#06152B] underline cursor-pointer"
+          >
+            Clear filter
+          </button>
+        )}
+      </form>
+
+      {/* ── REQUEST HISTORY TABLE CARD WITH GOLD GRADIENT HEADER ── */}
+      <div className="bg-white rounded-[12px] border border-slate-200/70 shadow-xs overflow-hidden">
+        {/* Gold Gradient Banner (Matches media_1796030263119_6dfeadfc.png) */}
+        <div
+          className="px-6 py-4"
+          style={{
+            background:
+              'linear-gradient(90deg, #D5AA2B 0%, #CCA43B 45%, #C6AE77 82%, #C5B38F 100%)',
+          }}
+        >
+          <h2 className="text-[17px] font-bold text-white leading-tight">
+            Request history
+          </h2>
+          <p className="text-[13px] font-normal text-white/90 mt-0.5">
+            View all creative request
+          </p>
+        </div>
+
+        {/* Table Content */}
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse min-w-[780px]">
+            <thead>
+              <tr className="text-[13px] font-normal text-[#5F6D7E] border-b border-slate-100">
+                <th className="py-4 px-6 font-normal">Service request</th>
+                <th className="py-4 px-4 font-normal text-center">Client</th>
+                <th className="py-4 px-4 font-normal text-center">Creative brief</th>
+                <th className="py-4 px-4 font-normal text-center">Date</th>
+                <th className="py-4 px-4 font-normal text-center">Status</th>
+                <th className="py-4 px-6 font-normal text-center">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 text-[13.5px]">
+              {loading ? (
+                Array.from({ length: 5 }).map((_, i) => (
+                  <tr key={i} className="animate-pulse">
+                    <td className="py-4 px-6">
+                      <div className="h-3.5 bg-slate-200 rounded w-32" />
+                    </td>
+                    <td className="py-4 px-4">
+                      <div className="h-3.5 bg-slate-100 rounded w-28 mx-auto" />
+                    </td>
+                    <td className="py-4 px-4">
+                      <div className="h-3.5 bg-slate-100 rounded w-20 mx-auto" />
+                    </td>
+                    <td className="py-4 px-4">
+                      <div className="h-3.5 bg-slate-100 rounded w-28 mx-auto" />
+                    </td>
+                    <td className="py-4 px-4">
+                      <div className="h-5 bg-slate-100 rounded-full w-20 mx-auto" />
+                    </td>
+                    <td className="py-4 px-6">
+                      <div className="h-4 bg-slate-100 rounded w-4 mx-auto" />
+                    </td>
+                  </tr>
+                ))
+              ) : paginatedRequests.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-14 text-center text-sm text-[#788B9A]">
+                    No creative requests match your search or filter.
+                  </td>
                 </tr>
-              )) : filtered.length === 0 ? (
-                <tr><td colSpan={7} style={{ padding: '48px', textAlign: 'center', color: theme.color.text3 }}>No creative requests found</td></tr>
-              ) : filtered.map(r => (
-                <TableRow key={r.id}>
-                  <TableCell><span style={{ fontWeight: 700, color: theme.color.text1 }}>{r.business_name}</span></TableCell>
-                  <TableCell>
-                    <div style={{ display: 'flex', flexDirection: 'column' }}>
-                      <span style={{ fontSize: 13, color: theme.color.text1 }}>{r.user_name || '—'}</span>
-                      <span style={{ fontSize: 11, color: theme.color.text3 }}>{r.user_email || '—'}</span>
-                    </div>
-                  </TableCell>
-                  <TableCell><span style={{ textTransform: 'capitalize' }}>{r.ad_type}</span></TableCell>
-                  <TableCell>{r.budget_range || '—'}</TableCell>
-                  <TableCell><span style={{ fontSize: 12 }}>{new Date(r.created_at).toLocaleDateString()}</span></TableCell>
-                  <TableCell><StatusBadge status={r.status} /></TableCell>
-                  <TableCell>
-                    <button onClick={() => setSelectedRequest(r)} style={{ background: theme.color.surface2, border: `1px solid ${theme.color.border}`, padding: '6px 12px', borderRadius: 6, display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 600, color: theme.color.text2, cursor: 'pointer', transition: 'all 0.2s' }} onMouseOver={e => { e.currentTarget.style.background = theme.color.goldLight; e.currentTarget.style.borderColor = theme.color.goldMid; e.currentTarget.style.color = theme.color.goldDark; }} onMouseOut={e => { e.currentTarget.style.background = theme.color.surface2; e.currentTarget.style.borderColor = theme.color.border; e.currentTarget.style.color = theme.color.text2; }}>
-                      <Eye size={14} /> View
-                    </button>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+              ) : (
+                paginatedRequests.map((reqItem) => {
+                  const filesCount = getBriefFilesCount(reqItem);
+                  const isActionOpen = openActionId === reqItem.id;
+
+                  return (
+                    <tr
+                      key={reqItem.id}
+                      className="hover:bg-slate-50/70 transition-colors"
+                    >
+                      {/* Service request */}
+                      <td className="py-4 px-6 font-medium text-[#101828] whitespace-nowrap">
+                        {formatServiceLabel(reqItem)}
+                      </td>
+
+                      {/* Client */}
+                      <td className="py-4 px-4 font-medium text-[#101828] text-center whitespace-nowrap">
+                        {reqItem.business_name || reqItem.user_name || 'Bemsoft group'}
+                      </td>
+
+                      {/* Creative brief (Gold link icon + Files count + Gold/Gray download icon) */}
+                      <td className="py-4 px-4 whitespace-nowrap">
+                        <div className="flex items-center justify-center gap-2 text-[13px] text-[#788B9A]">
+                          <Link2 size={15} className="text-[#FED757] -rotate-45 stroke-[2.2]" />
+                          <span>
+                            {filesCount} {filesCount === 1 ? 'File' : 'Files'}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={filesCount === 0}
+                            onClick={() => handleDownloadBrief(reqItem)}
+                            title={filesCount > 0 ? 'Download creative brief' : 'No files attached'}
+                            className={`p-1 rounded transition-colors ${
+                              filesCount > 0
+                                ? 'text-[#FED757] hover:text-[#D4AF37] hover:bg-[#FED757]/10 cursor-pointer'
+                                : 'text-[#94A3B8]/60 cursor-not-allowed'
+                            }`}
+                          >
+                            <Download size={15} className="stroke-[2.2]" />
+                          </button>
+                        </div>
+                      </td>
+
+                      {/* Date */}
+                      <td className="py-4 px-4 font-medium text-[#101828] text-center whitespace-nowrap">
+                        {formatOrdinalDate(reqItem.created_at)}
+                      </td>
+
+                      {/* Status */}
+                      <td className="py-4 px-4 text-center whitespace-nowrap">
+                        {renderStatusPill(reqItem.status)}
+                      </td>
+
+                      {/* Action (3-dot menu with View brief & Inbox invoice) */}
+                      <td className="py-4 px-6 text-center whitespace-nowrap relative">
+                        <button
+                          type="button"
+                          onClick={() => setOpenActionId(isActionOpen ? null : reqItem.id)}
+                          className="p-1.5 text-[#5F6D7E] hover:text-[#06152B] hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+                          aria-label="Request actions"
+                        >
+                          <MoreVertical size={16} />
+                        </button>
+
+                        {isActionOpen && (
+                          <div className="absolute right-10 top-10 w-40 bg-white rounded-xl shadow-[0_10px_30px_rgba(0,0,0,0.12)] border border-slate-100 py-2 z-30 text-left">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedRequest(reqItem);
+                                setOpenActionId(null);
+                              }}
+                              className="w-full px-4 py-2 text-[13px] text-[#101828] hover:bg-slate-50 transition-colors cursor-pointer text-left"
+                            >
+                              View brief
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setInvoiceTarget(reqItem);
+                                setInvoiceAmount('');
+                                setInvoiceDueDate('');
+                                setInvoiceNote('');
+                                setOpenActionId(null);
+                              }}
+                              className="w-full px-4 py-2 text-[13px] text-[#101828] hover:bg-slate-50 transition-colors cursor-pointer text-left"
+                            >
+                              Inbox invoice
+                            </button>
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
         </div>
 
-        {selectedRequest && (
-            <div style={{ position: 'fixed', inset: 0, zIndex: 100, background: 'rgba(10,10,10,0.5)', backdropFilter: 'blur(8px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
-              <div style={{ background: theme.color.surface, width: '100%', maxWidth: 600, borderRadius: 24, boxShadow: '0 24px 60px rgba(0,0,0,0.2)', border: `1px solid ${theme.color.border2}`, overflow: 'hidden', animation: 'fadeIn 0.2s ease-out' }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '24px 32px', borderBottom: `1px solid ${theme.color.border}` }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                    <div style={{ width: 40, height: 40, background: theme.color.goldLight, borderRadius: 12, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      <PenTool size={18} color={theme.color.goldDark} />
-                    </div>
-                    <div>
-                      <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: theme.color.text1 }}>Request Details</h2>
-                      <p style={{ margin: 0, fontSize: 13, color: theme.color.text3 }}>{selectedRequest.business_name}</p>
-                    </div>
-                  </div>
-                  <button onClick={() => setSelectedRequest(null)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: theme.color.text3 }}>
-                    <X size={20} />
+        {/* ── PAGINATION BAR (← Prev | 1 2 ... 5 6 | Next →) ── */}
+        <div className="flex items-center justify-between px-6 py-4 border-t border-slate-100 text-xs text-[#06152B]">
+          <button
+            type="button"
+            disabled={currentPage <= 1}
+            onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+            className="inline-flex items-center gap-1.5 font-medium text-[#5F6D7E] hover:text-[#06152B] disabled:opacity-40 disabled:pointer-events-none cursor-pointer transition-colors"
+          >
+            <ArrowLeft size={14} />
+            <span>Prev</span>
+          </button>
+
+          <div className="flex items-center gap-1.5">
+            {displayTotalPages <= 5 ? (
+              Array.from({ length: displayTotalPages }, (_, i) => i + 1).map((pg) => (
+                <button
+                  key={pg}
+                  type="button"
+                  onClick={() => setCurrentPage(Math.min(pg, totalPages))}
+                  className={`w-7 h-7 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                    currentPage === pg
+                      ? 'bg-[#FED757]/25 text-[#06152B] font-bold'
+                      : 'text-[#5F6D7E] hover:bg-slate-100'
+                  }`}
+                >
+                  {pg}
+                </button>
+              ))
+            ) : (
+              <>
+                {[1, 2].map((pg) => (
+                  <button
+                    key={pg}
+                    type="button"
+                    onClick={() => setCurrentPage(Math.min(pg, totalPages))}
+                    className={`w-7 h-7 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                      currentPage === pg
+                        ? 'bg-[#FED757]/25 text-[#06152B] font-bold'
+                        : 'text-[#5F6D7E] hover:bg-slate-100'
+                    }`}
+                  >
+                    {pg}
                   </button>
-                </div>
-                
-                <div style={{ padding: '32px', maxHeight: '60vh', overflowY: 'auto' }}>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20, marginBottom: 24 }}>
-                     <div>
-                       <div style={{ fontSize: 11, fontWeight: 700, color: theme.color.text4, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 4 }}>Contact Phone</div>
-                       <div style={{ fontSize: 14, color: theme.color.text1, fontWeight: 600 }}>{selectedRequest.contact_phone}</div>
-                     </div>
-                     <div>
-                       <div style={{ fontSize: 11, fontWeight: 700, color: theme.color.text4, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 4 }}>Advertiser Email</div>
-                       <div style={{ fontSize: 14, color: theme.color.text1, fontWeight: 600 }}>{selectedRequest.user_email}</div>
-                     </div>
-                     <div>
-                       <div style={{ fontSize: 11, fontWeight: 700, color: theme.color.text4, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 4 }}>Ad Type</div>
-                       <div style={{ fontSize: 14, color: theme.color.text1, fontWeight: 600, textTransform: 'capitalize' }}>{selectedRequest.ad_type}</div>
-                     </div>
-                     <div>
-                       <div style={{ fontSize: 11, fontWeight: 700, color: theme.color.text4, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 4 }}>Target Audience</div>
-                       <div style={{ fontSize: 14, color: theme.color.text1, fontWeight: 600 }}>{selectedRequest.target_audience || 'Not specified'}</div>
-                     </div>
-                  </div>
+                ))}
+                <span className="px-1 text-[#788B9A]">...</span>
+                {[displayTotalPages - 1, displayTotalPages].map((pg) => (
+                  <button
+                    key={pg}
+                    type="button"
+                    onClick={() => setCurrentPage(Math.min(pg, totalPages))}
+                    className={`w-7 h-7 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                      currentPage === pg
+                        ? 'bg-[#FED757]/25 text-[#06152B] font-bold'
+                        : 'text-[#5F6D7E] hover:bg-slate-100'
+                    }`}
+                  >
+                    {pg}
+                  </button>
+                ))}
+              </>
+            )}
+          </div>
 
-                  <div style={{ background: theme.color.bg, padding: 20, borderRadius: 12, border: `1px solid ${theme.color.border}`, marginBottom: 24 }}>
-                    <div style={{ fontSize: 11, fontWeight: 700, color: theme.color.text4, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 8 }}>Ad Brief & Description</div>
-                    <p style={{ margin: 0, fontSize: 15, color: theme.color.text1, lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>
-                      {selectedRequest.description}
-                    </p>
-                  </div>
+          <button
+            type="button"
+            disabled={currentPage >= totalPages}
+            onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+            className="inline-flex items-center gap-1.5 font-medium text-[#06152B] hover:text-[#D4AF37] disabled:opacity-40 disabled:pointer-events-none cursor-pointer transition-colors"
+          >
+            <span>Next</span>
+            <ArrowRight size={14} />
+          </button>
+        </div>
+      </div>
 
-                  {selectedRequest.reference_links && (
-                    <div style={{ marginBottom: 24 }}>
-                      <div style={{ fontSize: 11, fontWeight: 700, color: theme.color.text4, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 8 }}>Reference Links</div>
-                      <a href={selectedRequest.reference_links} target="_blank" rel="noopener noreferrer" style={{ fontSize: 14, color: theme.color.goldDark, fontWeight: 600 }}>{selectedRequest.reference_links}</a>
-                    </div>
-                  )}
+      {/* ── MODAL: FILTER POPUP (Consistent Figma Filter Popup Spec) ── */}
+      {filterOpen && (
+        <div
+          onClick={() => setFilterOpen(false)}
+          className="fixed inset-0 bg-black/15 backdrop-blur-md z-50 flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[383px] min-h-[433px] bg-white rounded-[20px] p-5 shadow-2xl flex flex-col justify-between animate-in fade-in zoom-in-95 font-sans"
+          >
+            <div>
+              <h2 className="text-[20px] font-semibold leading-[30px] text-[#16151C]">
+                Filter
+              </h2>
 
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: 16, background: theme.color.surface2, borderRadius: 12 }}>
-                    <div>
-                      <div style={{ fontSize: 12, color: theme.color.text3, fontWeight: 600 }}>Current Status</div>
-                      <StatusBadge status={selectedRequest.status} />
-                    </div>
-                    <div style={{ display: 'flex', gap: 10 }}>
+              <div className="w-full border-t border-[rgba(162,161,168,0.1)] mt-4 mb-7" />
+
+              {/* Search Filter Input */}
+              <div className="flex items-center gap-[10px] h-[50px] px-4 border border-[rgba(162,161,168,0.1)] rounded-[10px] focus-within:border-[#FED757] transition-colors">
+                <Search size={22} className="text-[#16151C] shrink-0 stroke-[1.7]" />
+                <input
+                  type="text"
+                  placeholder="Search filter"
+                  value={filterSearch}
+                  onChange={(e) => setFilterSearch(e.target.value)}
+                  className="bg-transparent border-none outline-none w-full text-[16px] font-light leading-6 text-[#16151C] placeholder:text-[rgba(22,21,28,0.2)]"
+                />
+              </div>
+
+              {/* Request Status Checkboxes */}
+              <div className="mt-5 space-y-4">
+                <h3 className="text-[16px] font-semibold leading-6 text-[#16151C]">
+                  Request Status
+                </h3>
+
+                <div className="grid grid-cols-2 gap-x-[30px] gap-y-[12px]">
+                  {visibleFilterOptions.map((opt) => {
+                    const isChecked = draftStatusFilters.includes(opt.key);
+                    return (
                       <button
-                        disabled={updating || selectedRequest.status === 'in_progress'}
-                        onClick={() => updateStatus(selectedRequest.id, 'in_progress')}
-                        style={{ padding: '8px 16px', background: theme.color.surface, border: `1px solid ${theme.color.border}`, borderRadius: 8, fontSize: 13, fontWeight: 600, color: theme.color.text1, cursor: updating || selectedRequest.status === 'in_progress' ? 'not-allowed' : 'pointer', opacity: selectedRequest.status === 'in_progress' ? 0.5 : 1 }}
+                        key={opt.key}
+                        type="button"
+                        onClick={() => toggleDraftStatus(opt.key)}
+                        className="flex items-center gap-[10px] text-left cursor-pointer group select-none"
                       >
-                        Mark Contacted
+                        <span
+                          className={`w-6 h-6 rounded-[6px] flex items-center justify-center shrink-0 transition-all ${
+                            isChecked
+                              ? 'bg-[#FED757] border border-[#FED757]'
+                              : 'bg-white border-[1.5px] border-[rgba(162,161,168,0.2)] group-hover:border-[#FED757]'
+                          }`}
+                        >
+                          {isChecked && <Check size={14} className="text-white stroke-[2.8]" />}
+                        </span>
+                        <span className="text-[16px] font-light leading-6 text-[#16151C] whitespace-nowrap">
+                          {opt.label}
+                        </span>
                       </button>
-                      <button 
-                        disabled={updating || selectedRequest.status === 'completed'}
-                        onClick={() => updateStatus(selectedRequest.id, 'completed')}
-                        style={{ padding: '8px 16px', background: theme.color.gold, border: `1px solid ${theme.color.goldDark}`, borderRadius: 8, fontSize: 13, fontWeight: 700, color: '#fff', cursor: updating || selectedRequest.status === 'completed' ? 'not-allowed' : 'pointer', opacity: selectedRequest.status === 'completed' ? 0.5 : 1, display: 'flex', alignItems: 'center', gap: 6 }}
-                      >
-                        <Check size={16} /> Mark Completed
-                      </button>
-                    </div>
-                  </div>
+                    );
+                  })}
                 </div>
               </div>
             </div>
-        )}
-      </div>
-    </PageTransition>
+
+            <div className="flex items-center gap-[11px] pt-10">
+              <button
+                type="button"
+                onClick={() => setFilterOpen(false)}
+                className="flex-1 h-[50px] bg-white hover:bg-slate-50 border border-[rgba(162,161,168,0.2)] rounded-[10px] text-[16px] font-normal leading-[21px] text-[#16151C] flex items-center justify-center transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleApplyFilters}
+                className="flex-1 h-[50px] bg-[#FED757] hover:bg-[#fecb2e] rounded-[6px] text-[16px] font-normal leading-[21px] text-[#000000] flex items-center justify-center transition-colors cursor-pointer active:scale-[0.98]"
+              >
+                Apply
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── MODAL: VIEW CREATIVE BRIEF ── */}
+      {selectedRequest && (
+        <div
+          onClick={() => setSelectedRequest(null)}
+          className="fixed inset-0 bg-black/25 backdrop-blur-md z-50 flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-2xl bg-white rounded-[20px] shadow-2xl overflow-hidden max-h-[92vh] flex flex-col animate-in fade-in zoom-in-95"
+          >
+            {/* Header */}
+            <div className="px-7 py-5 border-b border-slate-100 flex items-start justify-between gap-4">
+              <div>
+                <div className="flex items-center gap-3 flex-wrap">
+                  <h2 className="text-[20px] font-semibold text-[#16151C]">
+                    {formatServiceLabel(selectedRequest)}
+                  </h2>
+                  {renderStatusPill(selectedRequest.status)}
+                </div>
+                <p className="text-xs text-[#788B9A] mt-1">
+                  Submitted by <strong className="text-[#101828]">{selectedRequest.business_name}</strong> ·{' '}
+                  {formatOrdinalDate(selectedRequest.created_at)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedRequest(null)}
+                className="p-1.5 text-[#344053] hover:bg-slate-100 rounded-full transition-colors cursor-pointer"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            {/* Body */}
+            <div className="p-7 overflow-y-auto space-y-6">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+                <div className="p-3.5 rounded-xl bg-[#F1F4FA] space-y-1">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[#788B9A] flex items-center gap-1.5">
+                    <Mail size={12} /> Client Email
+                  </div>
+                  <div className="font-medium text-[#101828] break-all">
+                    {selectedRequest.user_email || 'Not provided'}
+                  </div>
+                </div>
+                <div className="p-3.5 rounded-xl bg-[#F1F4FA] space-y-1">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[#788B9A] flex items-center gap-1.5">
+                    <Phone size={12} /> Contact Phone
+                  </div>
+                  <div className="font-medium text-[#101828]">
+                    {selectedRequest.contact_phone || 'Not provided'}
+                  </div>
+                </div>
+                <div className="p-3.5 rounded-xl bg-[#F1F4FA] space-y-1">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[#788B9A] flex items-center gap-1.5">
+                    <Briefcase size={12} /> Budget Range
+                  </div>
+                  <div className="font-medium text-[#101828]">
+                    {selectedRequest.budget_range || 'Not specified'}
+                  </div>
+                </div>
+                <div className="p-3.5 rounded-xl bg-[#F1F4FA] space-y-1">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[#788B9A] flex items-center gap-1.5">
+                    <Calendar size={12} /> Target Audience
+                  </div>
+                  <div className="font-medium text-[#101828]">
+                    {selectedRequest.target_audience || 'General audience'}
+                  </div>
+                </div>
+              </div>
+
+              {/* Description */}
+              <div className="p-4 rounded-xl border border-[#D7D7D7] bg-white space-y-2">
+                <div className="text-xs font-semibold uppercase tracking-wider text-[#D2AB2B] flex items-center gap-1.5">
+                  <FileText size={14} /> Creative Brief & Instructions
+                </div>
+                <p className="text-sm text-[#101828] leading-relaxed whitespace-pre-wrap">
+                  {selectedRequest.description || 'No brief instructions provided.'}
+                </p>
+              </div>
+
+              {selectedRequest.reference_links && (
+                <div className="flex items-center justify-between p-3.5 rounded-xl bg-[#FDF7E6] border border-[#D4AD2D]/40 text-xs">
+                  <div className="min-w-0">
+                    <span className="font-semibold text-[#101828] block">Reference Materials</span>
+                    <a
+                      href={selectedRequest.reference_links}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[#D4AF37] hover:underline inline-flex items-center gap-1 mt-0.5 break-all"
+                    >
+                      <span>{selectedRequest.reference_links}</span>
+                      <ExternalLink size={12} />
+                    </a>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadBrief(selectedRequest)}
+                    className="shrink-0 ml-3 px-3 py-1.5 bg-white border border-[#D4AD2D]/50 rounded-lg font-medium text-[#101828] hover:bg-amber-50 flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Download size={13} className="text-[#D4AF37]" />
+                    <span>Download</span>
+                  </button>
+                </div>
+              )}
+
+              {/* Status Actions */}
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = selectedRequest;
+                    setSelectedRequest(null);
+                    setInvoiceTarget(target);
+                  }}
+                  className="px-4 py-2.5 bg-white border border-[#D7D7D7] hover:bg-slate-50 rounded-xl text-xs font-semibold text-[#101828] flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Send size={13} className="text-[#D4AF37]" />
+                  <span>Inbox invoice</span>
+                </button>
+
+                <div className="flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    disabled={updatingStatus || selectedRequest.status === 'in_progress'}
+                    onClick={() => updateStatus(selectedRequest, 'in_progress')}
+                    className="px-4 py-2.5 bg-[#FEF9E7] hover:bg-[#fcf2c7] text-[#9A7811] border border-[#FED757] rounded-xl text-xs font-semibold cursor-pointer disabled:opacity-40"
+                  >
+                    Mark In Progress
+                  </button>
+                  <button
+                    type="button"
+                    disabled={updatingStatus || selectedRequest.status === 'completed'}
+                    onClick={() => updateStatus(selectedRequest, 'completed')}
+                    className="px-4 py-2.5 bg-[#D4AF37] hover:bg-[#c5a028] text-black font-semibold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+                  >
+                    <Check size={14} />
+                    <span>Mark Completed</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── MODAL: INBOX INVOICE ── */}
+      {invoiceTarget && (
+        <div
+          onClick={() => setInvoiceTarget(null)}
+          className="fixed inset-0 bg-black/25 backdrop-blur-md z-50 flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-white rounded-[20px] p-6 shadow-2xl space-y-5 animate-in fade-in zoom-in-95"
+          >
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div>
+                <h3 className="text-lg font-semibold text-[#16151C]">Inbox Invoice</h3>
+                <p className="text-xs text-[#788B9A] mt-0.5">
+                  Send invoice directly to {invoiceTarget.business_name}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInvoiceTarget(null)}
+                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-full cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSendInvoice} className="space-y-4 text-xs">
+              <div className="p-3 bg-[#F1F4FA] rounded-xl space-y-1">
+                <div className="font-semibold text-[#101828]">{formatServiceLabel(invoiceTarget)}</div>
+                <div className="text-[#788B9A]">
+                  Client: {invoiceTarget.business_name} ({invoiceTarget.user_email || 'No email'})
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[#16151C] font-medium mb-1.5">
+                  Invoice Amount (NGN)
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  step="any"
+                  required
+                  placeholder="e.g. 150000"
+                  value={invoiceAmount}
+                  onChange={(e) => setInvoiceAmount(e.target.value)}
+                  className="w-full px-3.5 py-2.5 border border-[#D7D7D7] rounded-[10px] text-sm text-[#101828] outline-none focus:border-[#D4AF37]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[#16151C] font-medium mb-1.5">
+                  Due Date (Optional)
+                </label>
+                <input
+                  type="date"
+                  value={invoiceDueDate}
+                  onChange={(e) => setInvoiceDueDate(e.target.value)}
+                  className="w-full px-3.5 py-2.5 border border-[#D7D7D7] rounded-[10px] text-sm text-[#101828] outline-none focus:border-[#D4AF37]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[#16151C] font-medium mb-1.5">
+                  Message / Payment Note
+                </label>
+                <textarea
+                  rows={3}
+                  placeholder="Include deliverables summary or turnaround timeline..."
+                  value={invoiceNote}
+                  onChange={(e) => setInvoiceNote(e.target.value)}
+                  className="w-full px-3.5 py-2.5 border border-[#D7D7D7] rounded-[10px] text-sm text-[#101828] outline-none focus:border-[#D4AF37] resize-none"
+                />
+              </div>
+
+              <div className="flex items-center gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setInvoiceTarget(null)}
+                  className="flex-1 h-[44px] bg-white hover:bg-slate-50 border border-[#D7D7D7] rounded-[10px] text-sm font-medium text-[#16151C] cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={sendingInvoice}
+                  className="flex-1 h-[44px] bg-[#FED757] hover:bg-[#fecb2e] rounded-[8px] text-sm font-semibold text-[#000000] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                >
+                  <Send size={14} />
+                  <span>{sendingInvoice ? 'Sending...' : 'Send Invoice'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }

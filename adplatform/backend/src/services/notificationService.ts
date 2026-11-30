@@ -16,7 +16,8 @@ export type NotificationType =
   | 'orphaned_payment'      // admin only
   | 'new_support_ticket'    // admin only
   | 'account_suspended'
-  | 'new_follower';
+  | 'new_follower'
+  | 'creative_invoice';
 
 interface CreateNotificationParams {
   user_id: string;
