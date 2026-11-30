@@ -317,6 +317,7 @@ export default function AdminCreativeRequestsPage() {
     { id: 'li-1', description: 'Line Item 1', qty: 1, amount: 4000 },
   ]);
   const [sendingInvoice, setSendingInvoice] = useState(false);
+  const [invoiceSentOpen, setInvoiceSentOpen] = useState(false);
 
   const openInvoiceModal = (reqItem: CreativeRequestRecord) => {
     const today = new Date();
@@ -483,23 +484,20 @@ export default function AdminCreativeRequestsPage() {
       setRequests((prev) =>
         prev.map((r) => (r.id === invoiceTarget.id ? { ...r, status: nextStatus } : r))
       );
-      toast(
-        `Invoice #${invoiceNumber} (${formatMoney(invoiceSubtotal)} ${invoiceCurrency}) sent to ${invoiceTarget.business_name}'s inbox`,
-        'success'
-      );
       setInvoiceTarget(null);
+      setInvoiceSentOpen(true);
       setSendingInvoice(false);
       return;
     }
 
     try {
-      const res = await api.post(`/creative-requests/${invoiceTarget.id}/invoice`, {
+      await api.post(`/creative-requests/${invoiceTarget.id}/invoice`, {
         amount: invoiceSubtotal,
         due_date: invoicePaymentDue,
         note: `Invoice #${invoiceNumber} (${invoiceCurrency}) — ${itemsSummary}`,
       });
-      toast(res.data?.message || 'Invoice sent to client inbox', 'success');
       setInvoiceTarget(null);
+      setInvoiceSentOpen(true);
       fetchRequests();
     } catch (err: any) {
       toast(err?.response?.data?.message || 'Failed to send invoice', 'error');
@@ -1464,6 +1462,72 @@ export default function AdminCreativeRequestsPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ── MODAL: INVOICE SENT CONFIRMATION (Exact Figma Frame 2121459675: 625x565px, radius 32px) ── */}
+      {invoiceSentOpen && (
+        <div
+          onClick={() => setInvoiceSentOpen(false)}
+          className="fixed inset-0 bg-black/20 backdrop-blur-md z-50 flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative w-full max-w-[625px] min-h-[565px] bg-white rounded-[32px] shadow-2xl px-6 sm:px-10 py-12 flex flex-col items-center justify-center animate-in fade-in zoom-in-95 font-sans"
+          >
+            {/* Top-Right Close X */}
+            <button
+              type="button"
+              onClick={() => setInvoiceSentOpen(false)}
+              className="absolute top-6 right-7 p-1.5 text-[#344053] hover:bg-slate-100 rounded-full transition-colors cursor-pointer"
+              aria-label="Close confirmation"
+            >
+              <X size={22} className="stroke-[2]" />
+            </button>
+
+            {/* Layered Radial-Gold Success Checkmark Medallion (70x70px + concentric blurred halos) */}
+            <div className="relative w-[70px] h-[70px] flex items-center justify-center mt-8">
+              <div
+                className="absolute -inset-9 rounded-full opacity-10 blur-[5px] pointer-events-none"
+                style={{
+                  background:
+                    'radial-gradient(116.28% 116.28% at 0% -16.28%, #443A18 4.69%, #D4AF37 98.31%)',
+                }}
+              />
+              <div
+                className="absolute -inset-5 rounded-full opacity-15 blur-[5px] pointer-events-none"
+                style={{
+                  background:
+                    'radial-gradient(116.28% 116.28% at 0% -16.28%, #443A18 4.69%, #D4AF37 98.31%)',
+                }}
+              />
+              <div
+                className="relative w-[70px] h-[70px] rounded-full flex items-center justify-center shadow-sm"
+                style={{
+                  background:
+                    'radial-gradient(116.28% 116.28% at 0% -16.28%, #443A18 4.69%, #D4AF37 98.31%)',
+                }}
+              >
+                <Check size={28} className="text-white stroke-[2.5]" />
+              </div>
+            </div>
+
+            {/* Title: Invoice sent */}
+            <h2 className="mt-14 text-[20px] font-semibold leading-[30px] text-[#16151C] text-center">
+              Invoice sent
+            </h2>
+
+            {/* Bottom Button: Go back (468x56px, #D4AF37, radius 6px) */}
+            <div className="w-full max-w-[468px] mt-16">
+              <button
+                type="button"
+                onClick={() => setInvoiceSentOpen(false)}
+                className="w-full h-[56px] bg-[#D4AF37] hover:bg-[#c5a028] rounded-[6px] text-[16px] font-medium leading-[21px] text-[#000000] flex items-center justify-center transition-all cursor-pointer active:scale-[0.99]"
+              >
+                Go back
+              </button>
+            </div>
           </div>
         </div>
       )}
