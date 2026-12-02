@@ -4,6 +4,7 @@ import React, { useEffect, useState, useMemo, useCallback } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import api from '@/lib/api';
+import { useToast } from '@/components/ui/ToastProvider';
 import {
   Search,
   Layout,
@@ -146,15 +147,21 @@ function renderStatusBadge(status?: string | null) {
   }
 
   return (
-    <span className="inline-flex items-center justify-center px-3.5 py-1 rounded-full bg-[rgba(3,36,210,0.16)] text-[#24438E] text-[12px] font-medium leading-4">
+    <span className="inline-flex items-center justify-center px-3.5 py-1 rounded-full bg-[#FEF9E7] text-[#D4AF37] text-[12px] font-medium leading-4">
       Pending
     </span>
   );
 }
 
+function isPendingCampaign(status?: string | null): boolean {
+  const s = (status || '').toLowerCase().trim();
+  return s === 'pending' || s === 'draft';
+}
+
 export default function AdminCampaignDetailPage() {
   const params = useParams();
   const router = useRouter();
+  const { toast } = useToast();
   const campaignId = String(params?.id || '');
 
   const [campaign, setCampaign] = useState<CampaignDetail | null>(null);
@@ -163,6 +170,24 @@ export default function AdminCampaignDetailPage() {
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [headerSearch, setHeaderSearch] = useState('');
+  const [startingCampaign, setStartingCampaign] = useState(false);
+
+  const handleStartCampaign = async () => {
+    if (!campaign || startingCampaign) return;
+    setStartingCampaign(true);
+    try {
+      await api.put(`/campaigns/${campaign.id}`, { status: 'active' });
+      setCampaign((prev) => (prev ? { ...prev, status: 'active' } : prev));
+      toast('Campaign started and is now active', 'success');
+    } catch (err: any) {
+      toast(
+        err?.response?.data?.message || 'Failed to start campaign',
+        'error'
+      );
+    } finally {
+      setStartingCampaign(false);
+    }
+  };
 
   const fetchCampaignDetails = useCallback(() => {
     if (!campaignId) return;
@@ -382,15 +407,28 @@ export default function AdminCampaignDetailPage() {
               )}
             </div>
 
-            {/* Centered Campaign Title, Impressions & Mint Active Pill */}
+            {/* Centered Campaign Title, Impressions, Status Pill & Pending CTA */}
             <div className="flex flex-col items-center text-center mt-8 pb-2">
               <h2 className="text-[22px] sm:text-[26px] font-bold leading-snug text-[#06152B]">
                 {campaign.name}
               </h2>
               <p className="text-[15px] sm:text-[16px] font-normal text-[#A2A1A8] mt-2">
-                {formatNumber(campaign.impressions)} impressions
+                {isPendingCampaign(campaign.status)
+                  ? 'Impressions: Nil'
+                  : `${formatNumber(campaign.impressions)} impressions`}
               </p>
               <div className="mt-4">{renderStatusBadge(campaign.status)}</div>
+
+              {isPendingCampaign(campaign.status) && (
+                <button
+                  type="button"
+                  disabled={startingCampaign}
+                  onClick={handleStartCampaign}
+                  className="mt-6 min-w-[144px] h-[42px] px-6 rounded-[6px] bg-[#D4AF37] hover:bg-[#c5a02c] text-[13.5px] font-medium text-[#16151C] inline-flex items-center justify-center transition-all cursor-pointer active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed"
+                >
+                  {startingCampaign ? 'Starting...' : 'Start Campaign'}
+                </button>
+              )}
             </div>
           </div>
 
