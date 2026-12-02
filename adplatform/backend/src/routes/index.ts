@@ -26,7 +26,7 @@ import { getAds, createAd, updateAd, deleteAd, getAdminReviewQueue, reviewAd } f
 import { getScreens, createScreen, updateScreen, deleteScreen } from '../controllers/screenController';
 import { getBalance, getTransactions, getTotalRevenue } from '../controllers/financeController';
 import { getDashboardStats, getHourlyAnalytics, getAdvertiserProofOfPlay } from '../controllers/analyticsController';
-import { getPlatformStats, getAllUsers, getAllBookings, getAllCampaigns, getAllScreens, updateUserRole, getAllTransactions, getAllPodcastBookings, adjustUserCredits, updatePodcastBookingStatus, getUserDetails, deleteUser, getUserTransactions } from '../controllers/adminController';
+import { getPlatformStats, getAllUsers, getAllBookings, getAllCampaigns, getCampaignDetails, getAllScreens, updateUserRole, getAllTransactions, getAllPodcastBookings, adjustUserCredits, updatePodcastBookingStatus, getUserDetails, deleteUser, getUserTransactions } from '../controllers/adminController';
 import { getPlans, getBaseRate } from '../controllers/pricingController';
 import { initializePayment, initializeCreditPayment, initializeCardLinking, verifyPayment, monnifyWebhook, devBypassPayment, payFromWallet, createReservedAccount, getSavedCards, deleteSavedCard, chargeCard, submitChargeOtp, chargeAuthorization, fundCampaignCharge, fundCampaignChargeAuthorization, topupCharge, topupChargeAuthorization, addCardVerification } from '../controllers/paymentController';
 import { getNotifications, markRead, markAllRead, deleteNotification, getUnreadCount } from '../controllers/notificationController';
@@ -274,6 +274,7 @@ router.get('/admin/bookings', authenticate, getAllBookings);
 router.get('/admin/podcasts', authenticate, getAllPodcastBookings);
 router.put('/admin/podcasts/:id/status', authenticate, updatePodcastBookingStatus);
 router.get('/admin/campaigns', authenticate, getAllCampaigns);
+router.get('/admin/campaigns/:id', authenticate, getCampaignDetails);
 router.get('/admin/screens', authenticate, getAllScreens);
 router.get('/admin/transactions', authenticate, getAllTransactions);
 

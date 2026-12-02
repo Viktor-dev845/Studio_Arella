@@ -604,13 +604,12 @@ export default function AdminCampaignsPage() {
 
                     {/* Action */}
                     <td className="py-4 px-6 whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedCampaign(c)}
+                      <Link
+                        href={`/admin/campaigns/${c.id}`}
                         className="text-[13.5px] font-medium text-[#D4AF37] hover:text-[#b5911f] hover:underline transition-colors cursor-pointer"
                       >
                         View
-                      </button>
+                      </Link>
                     </td>
                   </tr>
                 ))

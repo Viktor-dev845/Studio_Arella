@@ -144,6 +144,51 @@ export const getAllCampaigns : RequestHandler = async (req, res) => {
   }
 };
 
+export const getCampaignDetails : RequestHandler = async (req, res) => {
+  if (!adminOnly(req, res)) return;
+  try {
+    const { id } = req.params;
+    const campRes = await pool.query(
+      `SELECT c.*,
+              u.name as user_name,
+              u.email as user_email,
+              COUNT(DISTINCT b.id) as booking_count,
+              COUNT(DISTINCT a.id) as ad_count,
+              COALESCE((SELECT SUM(b2.total_cost) FROM bookings b2 WHERE b2.campaign_id = c.id AND b2.status IN ('active','ended','completed')), 0) as spent
+       FROM campaigns c
+       LEFT JOIN users u ON c.user_id = u.id
+       LEFT JOIN bookings b ON b.campaign_id = c.id
+       LEFT JOIN ads a ON a.campaign_id = c.id
+       WHERE c.id = $1
+       GROUP BY c.id, u.name, u.email`,
+      [id]
+    );
+
+    if (!campRes.rows[0]) {
+      res.status(404).json({ message: 'Campaign not found' });
+      return;
+    }
+
+    const materialsRes = await pool.query(
+      `SELECT DISTINCT a.id, a.title, a.description, a.media_url, a.file_url,
+              a.file_type, a.media_type, a.duration_seconds, a.status, a.created_at
+       FROM ads a
+       LEFT JOIN bookings b ON b.ad_id = a.id
+       WHERE a.campaign_id = $1 OR b.campaign_id = $1
+       ORDER BY a.created_at DESC`,
+      [id]
+    );
+
+    res.json({
+      campaign: campRes.rows[0],
+      materials: materialsRes.rows,
+    });
+  } catch (err) {
+    console.error('getCampaignDetails error:', err);
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
 export const getAllScreens : RequestHandler = async (req, res) => {
     const authReq = req as AuthRequest;
   if (!adminOnly(req, res)) return;
