@@ -12,7 +12,7 @@ import {
   FileText, 
   Calendar, 
   Activity, 
-  Mic, 
+  Bell, 
   Sliders, 
   DollarSign, 
   LogOut,
@@ -41,9 +41,9 @@ export default function AdminSidebar({ mobileOpen = false, onClose }: AdminSideb
     { label: 'Creative Request', href: '/admin/requests', icon: FileText },
     { label: 'All Campaigns', href: '/admin/campaigns', icon: Calendar },
     { label: 'All Bookings', href: '/admin/bookings', icon: Activity, badge: '49' },
-    { label: 'All Podcast', href: '/admin/podcasts', icon: Mic },
     { label: 'Screen Settings', href: '/admin/screens', icon: Sliders },
     { label: 'Revenue', href: '/admin/finances', icon: DollarSign },
+    { label: 'Blog Manager', href: '/admin/blog', icon: Bell },
   ];
 
   const sidebarContent = (

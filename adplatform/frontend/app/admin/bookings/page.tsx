@@ -1,47 +1,392 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import React, { useEffect, useState, useMemo, useCallback } from 'react';
+import Link from 'next/link';
 import api from '@/lib/api';
-import { PageTransition, Skeleton } from '@/components/ui/Animations';
-import StatusBadge from '@/components/ui/StatusBadge';
-import { Table, TableHead, TableHeaderCell, TableBody, TableRow, TableCell } from '@/components/ui/Table';
 import { useToast } from '@/components/ui/ToastProvider';
-import { CalendarCheck, Search, Eye, Ban, X } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { theme } from '@/lib/theme';
+import {
+  Search,
+  SlidersHorizontal,
+  Layout,
+  Star,
+  Sun,
+  RotateCcw,
+  Bell,
+  PanelRightClose,
+  CalendarDays,
+  Clock,
+  Eye,
+  Trash2,
+  Check,
+  X,
+  Ban,
+  ChevronLeft,
+  ChevronRight,
+} from 'lucide-react';
 
-const F = theme.font.body;
-const card = { background: theme.color.surface, border: `1px solid ${theme.color.border}`, borderRadius: theme.radius.lg, overflow: 'hidden', boxShadow: theme.shadow.sm } as React.CSSProperties;
+interface BookingRecord {
+  id: string;
+  booking_number: string;
+  booking_type: 'ad' | 'podcast' | string;
+  total_cost: number | string;
+  status: string;
+  start_time?: string | null;
+  end_time?: string | null;
+  created_at: string;
+  user_name?: string | null;
+  user_email?: string | null;
+  screen_name?: string | null;
+  campaign_name?: string | null;
+}
+
+const FILTER_OPTIONS = [
+  { key: 'podcast', label: 'Podcast' },
+  { key: 'ad', label: 'Screen Ad' },
+  { key: 'active', label: 'Active' },
+  { key: 'pending', label: 'Pending' },
+  { key: 'completed', label: 'Completed' },
+  { key: 'cancelled', label: 'Cancelled' },
+];
+
+const WEEKDAY_LABELS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+
+function getBookingDateObj(b: BookingRecord): Date | null {
+  const raw = b.start_time || b.created_at;
+  if (!raw) return null;
+  const d = new Date(raw);
+  return isNaN(d.getTime()) ? null : d;
+}
+
+function formatRowDate(b: BookingRecord): string {
+  const d = getBookingDateObj(b);
+  if (!d) return '—';
+  const day = String(d.getDate()).padStart(2, '0');
+  const month = d.toLocaleString('en-US', { month: 'short' });
+  return `${day} ${month}, ${d.getFullYear()}`;
+}
+
+function formatRowTime(b: BookingRecord): string {
+  const d = getBookingDateObj(b);
+  if (!d) return '—';
+  let hours = d.getHours();
+  const minutes = String(d.getMinutes()).padStart(2, '0');
+  const ampm = hours >= 12 ? 'PM' : 'AM';
+  hours = hours % 12;
+  if (hours === 0) hours = 12;
+  return `${String(hours).padStart(2, '0')}:${minutes} ${ampm}`;
+}
+
+function formatDurationLabel(b: BookingRecord): string {
+  if (b.start_time && b.end_time) {
+    const mins = Math.round(
+      (new Date(b.end_time).getTime() - new Date(b.start_time).getTime()) / 60000
+    );
+    if (mins > 0) {
+      if (mins >= 60) {
+        const hrs = Math.floor(mins / 60);
+        const rem = mins % 60;
+        return rem > 0 ? `${hrs}h ${rem}m` : `${hrs} hr${hrs > 1 ? 's' : ''}`;
+      }
+      return `${mins} mins`;
+    }
+  }
+  return 'Standard slot';
+}
+
+function dateKey(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function normalizeStatusGroup(status?: string | null): string {
+  const s = (status || '').toLowerCase().trim();
+  if (s === 'confirmed' || s === 'active') return 'active';
+  if (s === 'pending' || s === 'pending_payment') return 'pending';
+  if (s === 'completed' || s === 'ended') return 'completed';
+  if (s === 'cancelled' || s === 'canceled') return 'cancelled';
+  return s;
+}
 
 export default function AdminBookingsPage() {
-  const [bookings, setBookings] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
-  const [typeFilter, setTypeFilter] = useState('all');
-  const [statusFilter, setStatusFilter] = useState('all');
+  const { toast } = useToast();
 
-  const [selectedBooking, setSelectedBooking] = useState<any | null>(null);
-  const [cancelTarget, setCancelTarget] = useState<any | null>(null);
+  const [bookings, setBookings] = useState<BookingRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  // Header search
+  const [searchQuery, setSearchQuery] = useState('');
+
+  // Filter popup modal
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [filterSearch, setFilterSearch] = useState('');
+  const [activeFilters, setActiveFilters] = useState<string[]>([]);
+  const [draftFilters, setDraftFilters] = useState<string[]>(['podcast']);
+
+  // Sorting
+  const [sortBy, setSortBy] = useState<'date' | 'time' | 'type'>('date');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+
+  // Row checkbox selection
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+
+  // Mini calendar state
+  const today = useMemo(() => new Date(), []);
+  const [viewYear, setViewYear] = useState(today.getFullYear());
+  const [viewMonth, setViewMonth] = useState(today.getMonth());
+  const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null);
+  const [calendarModalOpen, setCalendarModalOpen] = useState(false);
+
+  // View details modal & Delete/Cancel modals
+  const [selectedBooking, setSelectedBooking] = useState<BookingRecord | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<BookingRecord | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [cancelTarget, setCancelTarget] = useState<BookingRecord | null>(null);
   const [cancelReason, setCancelReason] = useState('');
   const [cancelling, setCancelling] = useState(false);
 
-  const { toast } = useToast();
-
-  const fetchBookings = () => {
-    api.get('/admin/bookings?limit=100')
-      .then(r => setBookings(r.data.bookings || []))
+  const fetchBookings = useCallback(() => {
+    setLoading(true);
+    api
+      .get('/admin/bookings?limit=200')
+      .then((r) => {
+        const list: BookingRecord[] = Array.isArray(r.data?.bookings)
+          ? r.data.bookings
+          : [];
+        setBookings(list);
+      })
       .catch(() => setBookings([]))
       .finally(() => setLoading(false));
-  };
+  }, []);
 
   useEffect(() => {
     fetchBookings();
-  }, []);
+  }, [fetchBookings]);
+
+  // Dates that have bookings (for subtle indicator dots on calendar)
+  const bookedDateCounts = useMemo(() => {
+    const map: Record<string, number> = {};
+    bookings.forEach((b) => {
+      const d = getBookingDateObj(b);
+      if (d) {
+        const k = dateKey(d);
+        map[k] = (map[k] || 0) + 1;
+      }
+    });
+    return map;
+  }, [bookings]);
+
+  // Build 35 or 42 calendar cells for (viewYear, viewMonth)
+  const calendarCells = useMemo(() => {
+    const firstDayOfMonth = new Date(viewYear, viewMonth, 1);
+    const startWeekday = firstDayOfMonth.getDay(); // 0 = Sunday
+    const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+    const daysInPrevMonth = new Date(viewYear, viewMonth, 0).getDate();
+
+    const cells: { date: Date; day: number; inCurrentMonth: boolean; key: string }[] = [];
+
+    // Leading days from previous month
+    for (let i = startWeekday - 1; i >= 0; i--) {
+      const d = new Date(viewYear, viewMonth - 1, daysInPrevMonth - i);
+      cells.push({ date: d, day: d.getDate(), inCurrentMonth: false, key: dateKey(d) });
+    }
+
+    // Current month days
+    for (let day = 1; day <= daysInMonth; day++) {
+      const d = new Date(viewYear, viewMonth, day);
+      cells.push({ date: d, day, inCurrentMonth: true, key: dateKey(d) });
+    }
+
+    // Trailing days to complete 5 or 6 full rows (35 or 42 cells)
+    const targetTotal = cells.length <= 35 ? 35 : 42;
+    let nextDay = 1;
+    while (cells.length < targetTotal) {
+      const d = new Date(viewYear, viewMonth + 1, nextDay++);
+      cells.push({ date: d, day: d.getDate(), inCurrentMonth: false, key: dateKey(d) });
+    }
+
+    return cells;
+  }, [viewYear, viewMonth]);
+
+  const calendarHeaderLabel = useMemo(() => {
+    if (selectedDateKey) {
+      const [y, m, d] = selectedDateKey.split('-').map(Number);
+      const dt = new Date(y, m - 1, d);
+      return dt.toLocaleDateString('en-US', {
+        month: 'long',
+        day: 'numeric',
+        year: 'numeric',
+      });
+    }
+    const dt = new Date(viewYear, viewMonth, 1);
+    return dt.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+  }, [selectedDateKey, viewYear, viewMonth]);
+
+  const goPrevMonth = () => {
+    if (viewMonth === 0) {
+      setViewMonth(11);
+      setViewYear((y) => y - 1);
+    } else {
+      setViewMonth((m) => m - 1);
+    }
+  };
+
+  const goNextMonth = () => {
+    if (viewMonth === 11) {
+      setViewMonth(0);
+      setViewYear((y) => y + 1);
+    } else {
+      setViewMonth((m) => m + 1);
+    }
+  };
+
+  const handleSortClick = (col: 'date' | 'time' | 'type') => {
+    if (sortBy === col) {
+      setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortBy(col);
+      setSortDir('desc');
+    }
+  };
+
+  const openFilterModal = () => {
+    setDraftFilters(activeFilters.length > 0 ? [...activeFilters] : ['podcast']);
+    setFilterSearch('');
+    setFilterOpen(true);
+  };
+
+  const toggleDraftFilter = (key: string) => {
+    setDraftFilters((prev) =>
+      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
+    );
+  };
+
+  const handleApplyFilters = () => {
+    setActiveFilters([...draftFilters]);
+    setFilterOpen(false);
+  };
+
+  const filteredBookings = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const typeFilters: string[] = activeFilters.filter(
+      (f) => f === 'podcast' || f === 'ad'
+    );
+    const statusFilters: string[] = activeFilters.filter(
+      (f) => f !== 'podcast' && f !== 'ad'
+    );
+
+    const result = bookings.filter((b) => {
+      const typeLabel = b.booking_type === 'podcast' ? 'podcast' : 'screen ad';
+      const matchesSearch =
+        !q ||
+        (b.booking_number || '').toLowerCase().includes(q) ||
+        (b.user_name || '').toLowerCase().includes(q) ||
+        (b.user_email || '').toLowerCase().includes(q) ||
+        (b.screen_name || '').toLowerCase().includes(q) ||
+        (b.campaign_name || '').toLowerCase().includes(q) ||
+        typeLabel.includes(q);
+
+      const matchesType =
+        typeFilters.length === 0 || typeFilters.includes(b.booking_type);
+
+      const matchesStatus =
+        statusFilters.length === 0 ||
+        statusFilters.includes(normalizeStatusGroup(b.status));
+
+      const d = getBookingDateObj(b);
+      const matchesDate = !selectedDateKey || (d !== null && dateKey(d) === selectedDateKey);
+
+      return matchesSearch && matchesType && matchesStatus && matchesDate;
+    });
+
+    result.sort((a, b) => {
+      const da = getBookingDateObj(a)?.getTime() || 0;
+      const db = getBookingDateObj(b)?.getTime() || 0;
+      let cmp = 0;
+
+      if (sortBy === 'date') {
+        cmp = da - db;
+      } else if (sortBy === 'time') {
+        const d1 = getBookingDateObj(a);
+        const d2 = getBookingDateObj(b);
+        const m1 = d1 ? d1.getHours() * 60 + d1.getMinutes() : 0;
+        const m2 = d2 ? d2.getHours() * 60 + d2.getMinutes() : 0;
+        cmp = m1 - m2;
+      } else {
+        const t1 = a.booking_type === 'podcast' ? 'Podcast' : 'Screen Ad';
+        const t2 = b.booking_type === 'podcast' ? 'Podcast' : 'Screen Ad';
+        cmp = t1.localeCompare(t2);
+      }
+
+      return sortDir === 'asc' ? cmp : -cmp;
+    });
+
+    return result;
+  }, [bookings, searchQuery, activeFilters, selectedDateKey, sortBy, sortDir]);
+
+  const allVisibleSelected =
+    filteredBookings.length > 0 &&
+    filteredBookings.every((b) => selectedIds.includes(b.id));
+
+  const toggleSelectAll = () => {
+    if (allVisibleSelected) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(filteredBookings.map((b) => b.id));
+    }
+  };
+
+  const toggleRowSelect = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  const handleDeleteBooking = async () => {
+    if (!deleteTarget || deleting) return;
+    setDeleting(true);
+    try {
+      await api.delete(
+        `/admin/bookings/${deleteTarget.id}?type=${encodeURIComponent(
+          deleteTarget.booking_type || 'ad'
+        )}`
+      );
+      setBookings((prev) => prev.filter((b) => b.id !== deleteTarget.id));
+      setSelectedIds((prev) => prev.filter((id) => id !== deleteTarget.id));
+      if (selectedBooking?.id === deleteTarget.id) setSelectedBooking(null);
+      toast('Booking removed successfully', 'success');
+      setDeleteTarget(null);
+    } catch (err: any) {
+      toast(err?.response?.data?.message || 'Failed to delete booking', 'error');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    if (selectedIds.length === 0 || deleting) return;
+    setDeleting(true);
+    try {
+      const targets = bookings.filter((b) => selectedIds.includes(b.id));
+      await Promise.all(
+        targets.map((b) =>
+          api.delete(
+            `/admin/bookings/${b.id}?type=${encodeURIComponent(b.booking_type || 'ad')}`
+          )
+        )
+      );
+      const removedSet = new Set(selectedIds);
+      setBookings((prev) => prev.filter((b) => !removedSet.has(b.id)));
+      setSelectedIds([]);
+      toast(`Removed ${targets.length} selected booking(s)`, 'success');
+    } catch (err: any) {
+      toast(err?.response?.data?.message || 'Failed to delete selected bookings', 'error');
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const handleCancelBooking = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!cancelTarget) return;
-
+    if (!cancelTarget || cancelling) return;
     setCancelling(true);
     try {
       if (cancelTarget.booking_type === 'podcast') {
@@ -56,14 +401,19 @@ export default function AdminBookingsPage() {
           force_refund: true,
         });
       }
-
-      toast(`Booking ${cancelTarget.booking_number} cancelled and refunded if eligible`, 'success');
-      setBookings(prev => prev.map(b => b.id === cancelTarget.id ? { ...b, status: 'cancelled' } : b));
+      setBookings((prev) =>
+        prev.map((b) =>
+          b.id === cancelTarget.id ? { ...b, status: 'cancelled' } : b
+        )
+      );
+      if (selectedBooking?.id === cancelTarget.id) {
+        setSelectedBooking((prev) =>
+          prev ? { ...prev, status: 'cancelled' } : prev
+        );
+      }
+      toast(`Booking ${cancelTarget.booking_number} cancelled`, 'success');
       setCancelTarget(null);
       setCancelReason('');
-      if (selectedBooking && selectedBooking.id === cancelTarget.id) {
-        setSelectedBooking((prev: any) => ({ ...prev, status: 'cancelled' }));
-      }
     } catch (err: any) {
       toast(err?.response?.data?.message || 'Failed to cancel booking', 'error');
     } finally {
@@ -71,413 +421,835 @@ export default function AdminBookingsPage() {
     }
   };
 
-  const filtered = bookings.filter(b => {
-    const q = search.toLowerCase();
-    const matchSearch =
-      b.booking_number?.toLowerCase().includes(q) ||
-      b.user_name?.toLowerCase().includes(q) ||
-      b.user_email?.toLowerCase().includes(q) ||
-      b.screen_name?.toLowerCase().includes(q) ||
-      b.campaign_name?.toLowerCase().includes(q);
+  const visibleFilterOptions = useMemo(() => {
+    const q = filterSearch.trim().toLowerCase();
+    if (!q) return FILTER_OPTIONS;
+    return FILTER_OPTIONS.filter((opt) => opt.label.toLowerCase().includes(q));
+  }, [filterSearch]);
 
-    const matchType = typeFilter === 'all' || b.booking_type === typeFilter;
-    const matchStatus = statusFilter === 'all' || b.status === statusFilter;
+  const renderStatusPill = (status?: string | null) => {
+    const group = normalizeStatusGroup(status);
+    if (group === 'active') {
+      return (
+        <span className="inline-flex items-center px-3 py-1 rounded-full bg-[rgba(3,197,210,0.2)] text-[#005055] text-[11px] font-medium uppercase">
+          ACTIVE
+        </span>
+      );
+    }
+    if (group === 'completed') {
+      return (
+        <span className="inline-flex items-center px-3 py-1 rounded-full bg-[#C8FFE0] text-[#059669] text-[11px] font-medium uppercase">
+          COMPLETED
+        </span>
+      );
+    }
+    if (group === 'cancelled') {
+      return (
+        <span className="inline-flex items-center px-3 py-1 rounded-full bg-[rgba(243,184,164,0.28)] text-[#E34D4D] text-[11px] font-medium uppercase">
+          CANCELLED
+        </span>
+      );
+    }
+    return (
+      <span className="inline-flex items-center px-3 py-1 rounded-full bg-[#FEF9E7] text-[#D4AF37] text-[11px] font-medium uppercase">
+        PENDING
+      </span>
+    );
+  };
 
-    return matchSearch && matchType && matchStatus;
-  });
+  const todayKeyStr = dateKey(today);
 
   return (
-    <PageTransition>
-      <div style={{ fontFamily: F }}>
-        <div style={{ marginBottom: 24 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 8 }}>
-            <div style={{ padding: '8px', background: theme.color.goldLight, borderRadius: theme.radius.md, display: 'flex' }}>
-              <CalendarCheck size={20} color={theme.color.goldDark} />
-            </div>
-            <h1 style={{ fontFamily: theme.font.display, fontSize: 26, fontWeight: 700, color: theme.color.text1, margin: 0, letterSpacing: '-0.02em' }}>All Bookings</h1>
-          </div>
-          <p style={{ fontSize: 13, color: theme.color.text3, margin: 0 }}>
-            {bookings.length} total bookings on the platform (digital screen ads + podcast studio sessions)
-          </p>
+    <div className="space-y-6 max-w-[1400px] mx-auto text-[#06152B] font-sans pb-8">
+      {/* ── TOP HEADER / BREADCRUMB BAR (Figma SnowUI Specification) ── */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-black/10">
+        {/* Left: Breadcrumbs */}
+        <div className="flex items-center gap-2.5 text-xs text-[#000000]/60">
+          <button
+            type="button"
+            className="p-1 hover:text-[#06152B] transition-colors"
+            title="Toggle Sidebar"
+          >
+            <Layout size={16} />
+          </button>
+          <button
+            type="button"
+            className="p-1 hover:text-[#06152B] transition-colors"
+            title="Favorites"
+          >
+            <Star size={16} />
+          </button>
+          <span className="text-[#000000]/40">/</span>
+          <Link href="/admin" className="text-[#000000] font-medium hover:underline">
+            Admin
+          </Link>
+          <span className="text-[#000000]/40">/</span>
+          <span className="text-[#000000]/40">All Bookings</span>
+          <span className="text-[#000000]/40">/</span>
+          <span className="text-[#000000] font-medium">Default</span>
         </div>
 
-        {/* Filters and search */}
-        <div style={{ display: 'flex', gap: 10, marginBottom: 16, flexWrap: 'wrap', alignItems: 'center' }}>
-          <div style={{ position: 'relative', flex: 1, minWidth: 240 }}>
-            <Search size={14} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: theme.color.text3 }} />
-            <input 
-              value={search} 
-              onChange={e => setSearch(e.target.value)} 
-              placeholder="Search by booking #, advertiser, screen, or package..." 
-              style={{
-                width: '100%',
-                paddingLeft: 36,
-                paddingRight: 14,
-                paddingTop: 10,
-                paddingBottom: 10,
-                background: theme.color.surface,
-                border: `1.5px solid ${theme.color.border}`,
-                borderRadius: 9,
-                color: theme.color.text1,
-                fontSize: 13,
-                outline: 'none',
-                fontFamily: F,
-                boxSizing: 'border-box'
-              }} 
+        {/* Right: Search Pill & Quick Icons */}
+        <div className="flex items-center gap-4 self-end md:self-auto">
+          <div className="relative flex items-center bg-black/5 rounded-full px-3 py-1.5 w-44 md:w-56">
+            <Search size={14} className="text-[#000000]/40 mr-2 shrink-0" />
+            <input
+              type="text"
+              placeholder="Search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="bg-transparent border-none outline-none text-xs w-full text-[#06152B] placeholder:text-[#000000]/40"
             />
+            <kbd className="hidden sm:inline-block text-[10px] text-[#000000]/40 border border-black/10 rounded px-1 ml-1 font-mono">
+              /
+            </kbd>
           </div>
 
-          {/* Type filters */}
-          <div style={{ display: 'flex', gap: 6 }}>
-            {['all', 'ad', 'podcast'].map(t => (
-              <button
-                key={t}
-                onClick={() => setTypeFilter(t)}
-                style={{
-                  padding: '7px 12px',
-                  borderRadius: 8,
-                  fontSize: 12,
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  border: `1px solid ${typeFilter === t ? theme.color.gold : theme.color.border}`,
-                  background: typeFilter === t ? theme.color.gold : theme.color.surface,
-                  color: typeFilter === t ? theme.color.charcoal900 : theme.color.text2,
-                  textTransform: 'capitalize'
-                }}
-              >
-                {t === 'all' ? 'All Types' : t === 'ad' ? 'Screen Ads' : 'Podcasts'}
-              </button>
-            ))}
-          </div>
-
-          {/* Status filters */}
-          <div style={{ display: 'flex', gap: 6 }}>
-            {['all', 'active', 'confirmed', 'pending_payment', 'completed', 'cancelled'].map(s => (
-              <button
-                key={s}
-                onClick={() => setStatusFilter(s)}
-                style={{
-                  padding: '7px 10px',
-                  borderRadius: 8,
-                  fontSize: 11,
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  border: `1px solid ${statusFilter === s ? theme.color.goldDark : theme.color.border}`,
-                  background: statusFilter === s ? theme.color.surface2 : theme.color.surface,
-                  color: statusFilter === s ? theme.color.goldDark : theme.color.text3,
-                  textTransform: 'capitalize'
-                }}
-              >
-                {s.replace('_', ' ')}
-              </button>
-            ))}
+          <div className="flex items-center gap-2 text-[#000000]/70">
+            <button
+              type="button"
+              className="p-1.5 hover:bg-black/5 rounded-full transition-colors"
+              title="Theme"
+            >
+              <Sun size={16} />
+            </button>
+            <button
+              type="button"
+              className="p-1.5 hover:bg-black/5 rounded-full transition-colors cursor-pointer"
+              title="Refresh Bookings"
+              onClick={fetchBookings}
+            >
+              <RotateCcw size={16} />
+            </button>
+            <button
+              type="button"
+              className="p-1.5 hover:bg-black/5 rounded-full transition-colors"
+              title="Notifications"
+            >
+              <Bell size={16} />
+            </button>
+            <button
+              type="button"
+              className="p-1.5 hover:bg-black/5 rounded-full transition-colors"
+              title="Toggle Panel"
+            >
+              <PanelRightClose size={16} />
+            </button>
+            <div className="w-6 h-6 rounded-full bg-slate-800 overflow-hidden flex items-center justify-center text-[10px] font-bold text-white shadow-xs">
+              A
+            </div>
           </div>
         </div>
+      </div>
 
-        <div style={card}>
-          <Table>
-            <TableHead>
-              {['Booking #', 'Type', 'Advertiser', 'Screen / Package', 'Total Cost', 'Start Date', 'Status', 'Actions'].map(h => (
-                <TableHeaderCell key={h}>{h}</TableHeaderCell>
-              ))}
-            </TableHead>
-            <TableBody>
-              {loading ? Array.from({ length: 5 }).map((_, i) => (
-                <tr key={i}>
-                  {Array.from({ length: 8 }).map((_, j) => <td key={j} style={{ padding: '14px 16px' }}><Skeleton height={12} width={80} /></td>)}
-                </tr>
-              )) : filtered.length === 0 ? (
-                <tr><td colSpan={8} style={{ padding: '48px', textAlign: 'center', color: theme.color.text3 }}>No bookings found</td></tr>
-              ) : filtered.map(b => (
-                <TableRow key={b.id}>
-                  <TableCell><span style={{ fontWeight: 800, color: theme.color.text1 }}>{b.booking_number}</span></TableCell>
-                  <TableCell>
-                    <span style={{
-                      fontSize: 11, fontWeight: 800, padding: '3px 8px', borderRadius: 999,
-                      background: b.booking_type === 'podcast' ? theme.color.goldLight : theme.color.infoLight,
-                      color: b.booking_type === 'podcast' ? theme.color.goldDark : theme.color.info,
-                      textTransform: 'uppercase'
-                    }}>
-                      {b.booking_type === 'podcast' ? 'Podcast' : 'Screen Ad'}
-                    </span>
-                  </TableCell>
-                  <TableCell>
-                    <div>
-                      <div style={{ fontWeight: 600, color: theme.color.text1 }}>{b.user_name || 'User'}</div>
-                      <div style={{ fontSize: 11, color: theme.color.text3 }}>{b.user_email || '—'}</div>
-                    </div>
-                  </TableCell>
-                  <TableCell>{b.screen_name || b.campaign_name || '—'}</TableCell>
-                  <TableCell><span style={{ color: theme.color.success, fontWeight: 800 }}>₦{Number(b.total_cost || 0).toLocaleString()}</span></TableCell>
-                  <TableCell><span style={{ fontSize: 12 }}>{b.start_time ? new Date(b.start_time).toLocaleDateString() : '—'}</span></TableCell>
-                  <TableCell><StatusBadge status={b.status === 'confirmed' ? 'active' : b.status} /></TableCell>
-                  <TableCell>
-                    <div style={{ display: 'flex', gap: 6 }}>
-                      <button
-                        onClick={() => setSelectedBooking(b)}
-                        title="View details"
-                        style={{
-                          background: theme.color.surface2,
-                          border: `1px solid ${theme.color.border}`,
-                          padding: '5px 8px',
-                          borderRadius: 6,
-                          color: theme.color.text2,
-                          cursor: 'pointer',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 4,
-                          fontSize: 12,
-                          fontWeight: 600
-                        }}
-                      >
-                        <Eye size={13} />
-                      </button>
+      {/* ── TITLE + WHITE FILTER BUTTON ROW (Exact Figma Placement) ── */}
+      <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
+        <div className="flex flex-wrap items-center gap-7">
+          <h1 className="text-[25.63px] font-bold leading-[33px] text-[#06152B]">
+            All Bookings
+          </h1>
 
-                      {!['cancelled', 'completed', 'ended'].includes(b.status) && (
-                        <button
-                          onClick={() => {
-                            setCancelTarget(b);
-                            setCancelReason('');
-                          }}
-                          title="Cancel booking"
-                          style={{
-                            background: theme.color.errorLight,
-                            border: `1px solid ${theme.color.error}`,
-                            padding: '5px 8px',
-                            borderRadius: 6,
-                            color: theme.color.error,
-                            cursor: 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: 4,
-                            fontSize: 12,
-                            fontWeight: 600
-                          }}
-                        >
-                          <Ban size={13} /> Cancel
-                        </button>
-                      )}
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
+          <button
+            type="button"
+            onClick={openFilterModal}
+            className="min-w-[117px] h-[50px] px-5 bg-white hover:bg-slate-50 border border-[#D7D7D7] rounded-[10px] text-[16px] font-light leading-6 text-[#16151C] flex items-center justify-center gap-2.5 transition-colors cursor-pointer"
+          >
+            <SlidersHorizontal size={20} className="text-[#16151C] stroke-[1.6]" />
+            <span>Filter</span>
+            {activeFilters.length > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-[#FED757] text-[#06152B] text-[10px] font-bold leading-none">
+                {activeFilters.length}
+              </span>
+            )}
+          </button>
 
-        {/* View Details Modal */}
-        <AnimatePresence>
-          {selectedBooking && (
-            <>
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                onClick={() => setSelectedBooking(null)}
-                style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 100, backdropFilter: 'blur(4px)' }}
-              />
-              <div style={{ position: 'fixed', inset: 0, zIndex: 101, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
-                <motion.div
-                  initial={{ opacity: 0, scale: 0.95, y: 16 }}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.95, y: 16 }}
-                  style={{ background: theme.color.surface, width: '100%', maxWidth: 520, borderRadius: 16, border: `1px solid ${theme.color.border}`, overflow: 'hidden', boxShadow: theme.shadow.lg, fontFamily: F }}
-                >
-                  <div style={{ padding: '20px 24px', borderBottom: `1px solid ${theme.color.border}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                      <div style={{ width: 34, height: 34, borderRadius: 10, background: theme.color.goldLight, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                        <CalendarCheck size={16} color={theme.color.goldDark} />
-                      </div>
-                      <div>
-                        <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: theme.color.text1 }}>Booking {selectedBooking.booking_number}</h3>
-                        <p style={{ margin: 0, fontSize: 12, color: theme.color.text3 }}>Type: {selectedBooking.booking_type === 'podcast' ? 'Studio Session' : 'Screen Ad'}</p>
-                      </div>
-                    </div>
-                    <button onClick={() => setSelectedBooking(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: theme.color.text3, padding: 4 }}>
-                      <X size={18} />
-                    </button>
-                  </div>
-
-                  <div style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: 16 }}>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
-                      <div>
-                        <div style={{ fontSize: 11, fontWeight: 700, color: theme.color.text4, textTransform: 'uppercase' }}>Customer</div>
-                        <div style={{ fontSize: 14, fontWeight: 700, color: theme.color.text1, marginTop: 2 }}>{selectedBooking.user_name || '—'}</div>
-                        <div style={{ fontSize: 12, color: theme.color.text3 }}>{selectedBooking.user_email || '—'}</div>
-                      </div>
-                      <div>
-                        <div style={{ fontSize: 11, fontWeight: 700, color: theme.color.text4, textTransform: 'uppercase' }}>Status</div>
-                        <div style={{ marginTop: 4 }}><StatusBadge status={selectedBooking.status === 'confirmed' ? 'active' : selectedBooking.status} /></div>
-                      </div>
-                      <div>
-                        <div style={{ fontSize: 11, fontWeight: 700, color: theme.color.text4, textTransform: 'uppercase' }}>Target Screen / Package</div>
-                        <div style={{ fontSize: 13, fontWeight: 600, color: theme.color.text1, marginTop: 2 }}>{selectedBooking.screen_name || selectedBooking.campaign_name || '—'}</div>
-                      </div>
-                      <div>
-                        <div style={{ fontSize: 11, fontWeight: 700, color: theme.color.text4, textTransform: 'uppercase' }}>Total Amount</div>
-                        <div style={{ fontSize: 16, fontWeight: 800, color: theme.color.success, marginTop: 2 }}>₦{Number(selectedBooking.total_cost || 0).toLocaleString()}</div>
-                      </div>
-                      <div>
-                        <div style={{ fontSize: 11, fontWeight: 700, color: theme.color.text4, textTransform: 'uppercase' }}>Start Time</div>
-                        <div style={{ fontSize: 13, color: theme.color.text1, marginTop: 2 }}>{selectedBooking.start_time ? new Date(selectedBooking.start_time).toLocaleString() : '—'}</div>
-                      </div>
-                      <div>
-                        <div style={{ fontSize: 11, fontWeight: 700, color: theme.color.text4, textTransform: 'uppercase' }}>Created Date</div>
-                        <div style={{ fontSize: 13, color: theme.color.text1, marginTop: 2 }}>{new Date(selectedBooking.created_at).toLocaleDateString()}</div>
-                      </div>
-                    </div>
-
-                    <div style={{ display: 'flex', gap: 10, marginTop: 10, justifyContent: 'flex-end' }}>
-                      {!['cancelled', 'completed', 'ended'].includes(selectedBooking.status) && (
-                        <button
-                          onClick={() => {
-                            setCancelTarget(selectedBooking);
-                            setCancelReason('');
-                          }}
-                          style={{
-                            padding: '8px 16px',
-                            background: theme.color.errorLight,
-                            color: theme.color.error,
-                            border: `1px solid ${theme.color.error}`,
-                            borderRadius: 8,
-                            fontSize: 13,
-                            fontWeight: 700,
-                            cursor: 'pointer'
-                          }}
-                        >
-                          Cancel Booking
-                        </button>
-                      )}
-                      <button
-                        onClick={() => setSelectedBooking(null)}
-                        style={{
-                          padding: '8px 16px',
-                          background: theme.color.surface2,
-                          color: theme.color.text1,
-                          border: `1px solid ${theme.color.border}`,
-                          borderRadius: 8,
-                          fontSize: 13,
-                          fontWeight: 600,
-                          cursor: 'pointer'
-                        }}
-                      >
-                        Close
-                      </button>
-                    </div>
-                  </div>
-                </motion.div>
-              </div>
-            </>
+          {(activeFilters.length > 0 || selectedDateKey) && (
+            <button
+              type="button"
+              onClick={() => {
+                setActiveFilters([]);
+                setSelectedDateKey(null);
+              }}
+              className="text-xs font-medium text-[#788B9A] hover:text-[#06152B] underline cursor-pointer"
+            >
+              Clear filters
+            </button>
           )}
-        </AnimatePresence>
+        </div>
 
-        {/* Cancellation Modal */}
-        <AnimatePresence>
-          {cancelTarget && (
-            <>
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                onClick={() => setCancelTarget(null)}
-                style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 110, backdropFilter: 'blur(4px)' }}
-              />
-              <div style={{ position: 'fixed', inset: 0, zIndex: 111, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
-                <motion.div
-                  initial={{ opacity: 0, scale: 0.95, y: 16 }}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.95, y: 16 }}
-                  style={{ background: theme.color.surface, width: '100%', maxWidth: 440, borderRadius: 16, border: `1px solid ${theme.color.border}`, overflow: 'hidden', boxShadow: theme.shadow.lg, fontFamily: F }}
+        {selectedIds.length > 0 && (
+          <button
+            type="button"
+            disabled={deleting}
+            onClick={handleBulkDelete}
+            className="inline-flex items-center gap-2 px-4 h-[40px] rounded-[10px] bg-black hover:bg-neutral-800 text-white text-xs font-medium transition-colors cursor-pointer disabled:opacity-50"
+          >
+            <Trash2 size={14} />
+            <span>Delete selected ({selectedIds.length})</span>
+          </button>
+        )}
+      </div>
+
+      {/* ── MAIN TWO-COLUMN LAYOUT: LEFT CALENDAR SIDEBAR (266px) + RIGHT SCHEDULE CARDS ── */}
+      <div className="flex flex-col lg:flex-row items-start gap-[30px] pt-2">
+        {/* ── LEFT COLUMN: CREAT SCHEDULE & CALENDAR PANEL (266px × 840px White Card) ── */}
+        <aside className="w-full lg:w-[266px] shrink-0 bg-white rounded-[5px] px-[26px] pt-[26px] pb-8 lg:min-h-[820px] flex flex-col">
+          {/* Gold "View calendar" CTA Button (172x42px, #FED757, radius 10px) */}
+          <button
+            type="button"
+            onClick={() => setCalendarModalOpen(true)}
+            className="mx-auto w-[172px] h-[42px] bg-[#FED757] hover:bg-[#fecb2e] rounded-[10px] text-[14px] font-normal leading-[18px] text-[#000000] flex items-center justify-center transition-all cursor-pointer active:scale-[0.98]"
+          >
+            View calendar
+          </button>
+
+          {/* Mini Calendar Box (214x222px, border #F1F4FA, radius 7px) */}
+          <div className="mt-[26px] border border-[#F1F4FA] rounded-[7px] px-4 py-4">
+            {/* Month Label + Gold Prev/Next Arrows */}
+            <div className="flex items-center justify-between mb-4">
+              <span className="text-[12px] font-normal text-[#788B9A] truncate">
+                {calendarHeaderLabel}
+              </span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={goPrevMonth}
+                  aria-label="Previous month"
+                  className="p-0.5 text-[#FED757] hover:text-[#D4AF37] transition-colors cursor-pointer"
                 >
-                  <div style={{ padding: '20px 24px', borderBottom: `1px solid ${theme.color.border}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                      <div style={{ width: 34, height: 34, borderRadius: 10, background: theme.color.errorLight, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                        <Ban size={16} color={theme.color.error} />
-                      </div>
-                      <div>
-                        <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: theme.color.text1 }}>Cancel Booking</h3>
-                        <p style={{ margin: 0, fontSize: 12, color: theme.color.text3 }}>{cancelTarget.booking_number} ({cancelTarget.booking_type || 'ad'})</p>
-                      </div>
-                    </div>
-                    <button onClick={() => setCancelTarget(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: theme.color.text3, padding: 4 }}>
-                      <X size={18} />
-                    </button>
+                  <svg width="9" height="10" viewBox="0 0 9 10" fill="currentColor">
+                    <path d="M7.5 1.2L1.5 5L7.5 8.8V1.2Z" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  onClick={goNextMonth}
+                  aria-label="Next month"
+                  className="p-0.5 text-[#FED757] hover:text-[#D4AF37] transition-colors cursor-pointer"
+                >
+                  <svg width="9" height="10" viewBox="0 0 9 10" fill="currentColor">
+                    <path d="M1.5 1.2L7.5 5L1.5 8.8V1.2Z" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            {/* Weekday Header Row */}
+            <div className="grid grid-cols-7 gap-y-2 text-center mb-2">
+              {WEEKDAY_LABELS.map((lbl, i) => (
+                <span
+                  key={`${lbl}-${i}`}
+                  className="text-[12px] font-normal leading-4 text-[#06152B]"
+                >
+                  {lbl}
+                </span>
+              ))}
+            </div>
+
+            {/* Day Grid */}
+            <div className="grid grid-cols-7 gap-y-2 text-center">
+              {calendarCells.map((cell) => {
+                const isSelected = selectedDateKey === cell.key;
+                const isToday = !selectedDateKey && cell.key === todayKeyStr;
+                const hasBookings = Boolean(bookedDateCounts[cell.key]);
+                const highlighted = isSelected || isToday;
+
+                return (
+                  <button
+                    key={cell.key}
+                    type="button"
+                    onClick={() =>
+                      setSelectedDateKey((prev) =>
+                        prev === cell.key ? null : cell.key
+                      )
+                    }
+                    className="relative flex items-center justify-center h-[24px] cursor-pointer group"
+                    title={
+                      hasBookings
+                        ? `${bookedDateCounts[cell.key]} booking(s)`
+                        : cell.key
+                    }
+                  >
+                    <span
+                      className={`w-[24px] h-[24px] rounded-full flex items-center justify-center text-[12px] leading-4 transition-all ${
+                        highlighted
+                          ? 'bg-[#FED757] text-[#000000] font-medium shadow-[0_4px_4px_rgba(96,91,255,0.25)]'
+                          : cell.inCurrentMonth
+                          ? 'text-[#788B9A] group-hover:bg-[#F1F4FA] group-hover:text-[#06152B]'
+                          : 'text-[#06152B]/60 group-hover:bg-[#F1F4FA]'
+                      }`}
+                    >
+                      {cell.day}
+                    </span>
+                    {hasBookings && !highlighted && (
+                      <span className="absolute -bottom-0.5 w-1 h-1 rounded-full bg-[#D4AF37]" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Subtle Divider Rules (Exact Figma Line 40 / 41 / 42 Rhythm) */}
+          <div className="mt-auto pt-16 space-y-12 pb-16">
+            <div className="border-t border-[#788B9A]/[0.08]" />
+            <div className="border-t border-[#788B9A]/[0.08]" />
+            <div className="border-t border-[#788B9A]/[0.08]" />
+          </div>
+        </aside>
+
+        {/* ── RIGHT COLUMN: TABLE HEADING + FLOATING SCHEDULE CARDS (866px) ── */}
+        <section className="flex-1 min-w-0 w-full">
+          {/* Table Heading Row (Checkbox + Date ▾ + Time ▾ + Duration ▾) */}
+          <div className="hidden sm:grid grid-cols-[50px_1.35fr_1.15fr_1fr_110px] items-center px-[30px] pb-4 text-[12.64px] font-normal text-[#06152B]/70 select-none">
+            <div>
+              <button
+                type="button"
+                onClick={toggleSelectAll}
+                aria-label="Select all bookings"
+                className={`w-[20px] h-[20px] rounded-[2px] flex items-center justify-center transition-colors cursor-pointer ${
+                  allVisibleSelected
+                    ? 'bg-[#3A36DB] border border-[#3A36DB]'
+                    : 'border border-[#06152B]/30 bg-transparent hover:border-[#06152B]/60'
+                }`}
+              >
+                {allVisibleSelected && (
+                  <Check size={13} className="text-white stroke-[2.8]" />
+                )}
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => handleSortClick('date')}
+              className="inline-flex items-center gap-2 text-left hover:text-[#06152B] transition-colors cursor-pointer w-fit"
+            >
+              <span>Date</span>
+              <span className="text-[9px] leading-none">
+                {sortBy === 'date' && sortDir === 'asc' ? '▲' : '▼'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleSortClick('time')}
+              className="inline-flex items-center gap-2 text-left hover:text-[#06152B] transition-colors cursor-pointer w-fit"
+            >
+              <span>Time</span>
+              <span className="text-[9px] leading-none">
+                {sortBy === 'time' && sortDir === 'asc' ? '▲' : '▼'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleSortClick('type')}
+              className="inline-flex items-center gap-2 text-left hover:text-[#06152B] transition-colors cursor-pointer w-fit"
+            >
+              <span>Duration</span>
+              <span className="text-[9px] leading-none">
+                {sortBy === 'type' && sortDir === 'asc' ? '▲' : '▼'}
+              </span>
+            </button>
+
+            <div />
+          </div>
+
+          {/* Schedule Floating Row Cards (gap: 10px, height: 70px, radius: 10px, bg: #FFFFFF) */}
+          <div className="space-y-[10px]">
+            {loading ? (
+              Array.from({ length: 7 }).map((_, i) => (
+                <div
+                  key={i}
+                  className="bg-white rounded-[10px] min-h-[70px] px-[30px] flex items-center justify-between animate-pulse"
+                >
+                  <div className="flex items-center gap-8 w-full">
+                    <div className="w-5 h-5 rounded bg-slate-100" />
+                    <div className="h-4 w-28 bg-slate-100 rounded" />
+                    <div className="h-4 w-24 bg-slate-100 rounded" />
+                    <div className="h-4 w-20 bg-slate-100 rounded" />
                   </div>
+                  <div className="flex items-center gap-5 shrink-0">
+                    <div className="w-10 h-10 rounded-full bg-slate-100" />
+                    <div className="w-10 h-10 rounded-full bg-slate-100" />
+                  </div>
+                </div>
+              ))
+            ) : filteredBookings.length === 0 ? (
+              <div className="bg-white rounded-[10px] py-16 px-6 text-center text-sm text-[#788B9A]">
+                {selectedDateKey
+                  ? `No bookings scheduled for ${calendarHeaderLabel}.`
+                  : 'No bookings match your current search or filters.'}
+              </div>
+            ) : (
+              filteredBookings.map((b) => {
+                const isChecked = selectedIds.includes(b.id);
+                const typeDisplay =
+                  b.booking_type === 'podcast' ? 'Podcast' : 'Screen Ad';
 
-                  <form onSubmit={handleCancelBooking} style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: 16 }}>
-                    <p style={{ margin: 0, fontSize: 13, color: theme.color.text2, lineHeight: 1.5 }}>
-                      Are you sure you want to cancel booking <strong>{cancelTarget.booking_number}</strong>? If eligible, wallet credit will be refunded to the advertiser automatically.
-                    </p>
-
-                    <div>
-                      <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: theme.color.text2, marginBottom: 6 }}>
-                        Cancellation Reason *
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={cancelReason}
-                        onChange={e => setCancelReason(e.target.value)}
-                        placeholder="e.g. Requested by client, screen technical maintenance..."
-                        style={{
-                          width: '100%',
-                          padding: '10px 12px',
-                          borderRadius: 8,
-                          border: `1.5px solid ${theme.color.border}`,
-                          background: theme.color.surface,
-                          color: theme.color.text1,
-                          fontSize: 13,
-                          fontFamily: F,
-                          outline: 'none',
-                          boxSizing: 'border-box'
-                        }}
-                      />
-                    </div>
-
-                    <div style={{ display: 'flex', gap: 10, marginTop: 8 }}>
+                return (
+                  <div
+                    key={b.id}
+                    className="bg-white rounded-[10px] min-h-[70px] px-5 sm:px-[30px] py-3.5 sm:py-0 grid grid-cols-1 sm:grid-cols-[50px_1.35fr_1.15fr_1fr_110px] items-center gap-3 sm:gap-0 hover:shadow-[0_4px_16px_rgba(6,21,43,0.04)] transition-shadow"
+                  >
+                    {/* Checkbox */}
+                    <div className="hidden sm:flex items-center">
                       <button
                         type="button"
-                        onClick={() => setCancelTarget(null)}
-                        style={{
-                          flex: 1,
-                          padding: '10px',
-                          background: theme.color.surface2,
-                          color: theme.color.text2,
-                          border: `1px solid ${theme.color.border}`,
-                          borderRadius: 8,
-                          fontSize: 13,
-                          fontWeight: 600,
-                          cursor: 'pointer'
-                        }}
+                        onClick={() => toggleRowSelect(b.id)}
+                        aria-label={`Select booking ${b.booking_number}`}
+                        className={`w-[20px] h-[20px] rounded-[2px] flex items-center justify-center transition-colors cursor-pointer ${
+                          isChecked
+                            ? 'bg-[#3A36DB] border border-[#3A36DB]'
+                            : 'border border-[#06152B]/30 bg-white hover:border-[#06152B]/60'
+                        }`}
                       >
-                        Nevermind
-                      </button>
-                      <button
-                        type="submit"
-                        disabled={cancelling}
-                        style={{
-                          flex: 1,
-                          padding: '10px',
-                          background: theme.color.error,
-                          color: '#fff',
-                          border: 'none',
-                          borderRadius: 8,
-                          fontSize: 13,
-                          fontWeight: 700,
-                          cursor: cancelling ? 'not-allowed' : 'pointer',
-                          opacity: cancelling ? 0.7 : 1
-                        }}
-                      >
-                        {cancelling ? 'Cancelling…' : 'Confirm Cancellation'}
+                        {isChecked && (
+                          <Check size={13} className="text-white stroke-[2.8]" />
+                        )}
                       </button>
                     </div>
-                  </form>
-                </motion.div>
-              </div>
-            </>
-          )}
-        </AnimatePresence>
+
+                    {/* Date with Gold Calendar Icon */}
+                    <div className="flex items-center gap-[10px] text-[14px] font-normal leading-[18px] text-[#06152B] whitespace-nowrap">
+                      <CalendarDays
+                        size={19}
+                        className="text-[#FED757] shrink-0 stroke-[1.9]"
+                      />
+                      <span>{formatRowDate(b)}</span>
+                    </div>
+
+                    {/* Time with Dark Clock Icon */}
+                    <div className="flex items-center gap-[10px] text-[14px] font-normal leading-[18px] text-[#06152B] whitespace-nowrap">
+                      <Clock
+                        size={19}
+                        className="text-[#06152B] shrink-0 stroke-[1.8]"
+                      />
+                      <span>{formatRowTime(b)}</span>
+                    </div>
+
+                    {/* Type / Duration Column ("Podcast" / "Screen Ad") */}
+                    <div className="text-[14px] font-normal leading-[18px] text-[#06152B] whitespace-nowrap">
+                      {typeDisplay}
+                    </div>
+
+                    {/* Action Icon Circles: Gold Eye (#FED757) + Black Trash (#000000) */}
+                    <div className="flex items-center sm:justify-end gap-[20px]">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedBooking(b)}
+                        title="View booking details"
+                        aria-label="View booking details"
+                        className="w-[40px] h-[40px] rounded-full bg-[#FED757] hover:bg-[#fecb2e] flex items-center justify-center transition-all cursor-pointer active:scale-95 shrink-0"
+                      >
+                        <Eye size={16} className="text-white stroke-[2]" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(b)}
+                        title="Delete booking"
+                        aria-label="Delete booking"
+                        className="w-[40px] h-[40px] rounded-full bg-[#000000] hover:bg-neutral-800 flex items-center justify-center transition-all cursor-pointer active:scale-95 shrink-0"
+                      >
+                        <Trash2 size={16} className="text-white stroke-[1.9]" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </section>
       </div>
-    </PageTransition>
+
+      {/* ── MODAL 1: FILTER POPUP (Exact Figma 383x433px Spec) ── */}
+      {filterOpen && (
+        <div
+          onClick={() => setFilterOpen(false)}
+          className="fixed inset-0 bg-black/15 backdrop-blur-md z-50 flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[383px] min-h-[433px] bg-white rounded-[20px] px-5 pt-5 pb-[44px] shadow-2xl flex flex-col justify-between animate-in fade-in zoom-in-95 font-sans"
+          >
+            <div>
+              <h2 className="text-[20px] font-semibold leading-[30px] text-[#16151C]">
+                Filter
+              </h2>
+
+              <div className="w-full border-t border-[rgba(162,161,168,0.1)] mt-4 mb-[21px]" />
+
+              {/* Search Filter Input */}
+              <div className="flex items-center gap-[10px] h-[50px] px-4 border border-[rgba(162,161,168,0.1)] rounded-[10px] focus-within:border-[#FED757] transition-colors">
+                <Search size={22} className="text-[#16151C] shrink-0 stroke-[1.7]" />
+                <input
+                  type="text"
+                  placeholder="Search filter"
+                  value={filterSearch}
+                  onChange={(e) => setFilterSearch(e.target.value)}
+                  className="bg-transparent border-none outline-none w-full text-[16px] font-light leading-6 text-[#16151C] placeholder:text-[rgba(22,21,28,0.2)]"
+                />
+              </div>
+
+              {/* Filter Options */}
+              <div className="mt-[19px] space-y-4">
+                <h3 className="text-[16px] font-semibold leading-6 text-[#16151C]">
+                  All bookings
+                </h3>
+
+                <div className="grid grid-cols-2 gap-x-[30px] gap-y-[12px]">
+                  {visibleFilterOptions.map((opt) => {
+                    const isChecked = draftFilters.includes(opt.key);
+                    return (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        onClick={() => toggleDraftFilter(opt.key)}
+                        className="flex items-center gap-[10px] text-left cursor-pointer group select-none"
+                      >
+                        <span
+                          className={`w-6 h-6 rounded-[4px] flex items-center justify-center shrink-0 transition-all ${
+                            isChecked
+                              ? 'bg-[#FED757] border border-[#FED757]'
+                              : 'bg-white border-[1.5px] border-[rgba(162,161,168,0.2)] group-hover:border-[#FED757]'
+                          }`}
+                        >
+                          {isChecked && (
+                            <Check size={14} className="text-white stroke-[2.8]" />
+                          )}
+                        </span>
+                        <span className="text-[16px] font-light leading-6 text-[#16151C] whitespace-nowrap">
+                          {opt.label}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-[11px] pt-10">
+              <button
+                type="button"
+                onClick={() => setFilterOpen(false)}
+                className="flex-1 h-[50px] bg-white hover:bg-slate-50 border border-[rgba(162,161,168,0.2)] rounded-[10px] text-[16px] font-normal leading-[21px] text-[#16151C] flex items-center justify-center transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleApplyFilters}
+                className="flex-1 h-[50px] bg-[#FED757] hover:bg-[#fecb2e] rounded-[6px] text-[16px] font-normal leading-[21px] text-[#000000] flex items-center justify-center transition-colors cursor-pointer active:scale-[0.98]"
+              >
+                Apply
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── MODAL 2: VIEW BOOKING DETAILS MODAL ── */}
+      {selectedBooking && (
+        <div
+          onClick={() => setSelectedBooking(null)}
+          className="fixed inset-0 bg-black/15 backdrop-blur-md z-50 flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[540px] bg-white rounded-[24px] p-7 shadow-2xl animate-in fade-in zoom-in-95 font-sans"
+          >
+            <div className="flex items-start justify-between gap-4 pb-5 border-b border-slate-100">
+              <div>
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  <h2 className="text-[19px] font-semibold text-[#16151C]">
+                    Booking {selectedBooking.booking_number}
+                  </h2>
+                  {renderStatusPill(selectedBooking.status)}
+                </div>
+                <p className="text-xs text-[#788B9A] mt-1">
+                  {selectedBooking.booking_type === 'podcast'
+                    ? 'Podcast Studio Session'
+                    : 'Digital Screen Ad Booking'}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setSelectedBooking(null)}
+                className="p-1.5 text-[#344053] hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+                aria-label="Close booking details"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="py-5 grid grid-cols-2 gap-4 text-sm">
+              <div className="bg-[#F8FAFC] rounded-xl p-3.5 border border-slate-100">
+                <div className="text-[11px] font-medium text-[#788B9A] uppercase">
+                  Client
+                </div>
+                <div className="font-semibold text-[#06152B] mt-1">
+                  {selectedBooking.user_name || '—'}
+                </div>
+                <div className="text-xs text-[#788B9A] truncate">
+                  {selectedBooking.user_email || '—'}
+                </div>
+              </div>
+
+              <div className="bg-[#F8FAFC] rounded-xl p-3.5 border border-slate-100">
+                <div className="text-[11px] font-medium text-[#788B9A] uppercase">
+                  Total Cost
+                </div>
+                <div className="text-[17px] font-bold text-[#D4AF37] mt-1">
+                  ₦{Number(selectedBooking.total_cost || 0).toLocaleString()}
+                </div>
+                <div className="text-xs text-[#788B9A]">
+                  {formatDurationLabel(selectedBooking)}
+                </div>
+              </div>
+
+              <div className="bg-[#F8FAFC] rounded-xl p-3.5 border border-slate-100">
+                <div className="text-[11px] font-medium text-[#788B9A] uppercase">
+                  Date &amp; Time
+                </div>
+                <div className="font-medium text-[#06152B] mt-1">
+                  {formatRowDate(selectedBooking)}
+                </div>
+                <div className="text-xs text-[#788B9A]">
+                  {formatRowTime(selectedBooking)}
+                </div>
+              </div>
+
+              <div className="bg-[#F8FAFC] rounded-xl p-3.5 border border-slate-100">
+                <div className="text-[11px] font-medium text-[#788B9A] uppercase">
+                  Screen / Package
+                </div>
+                <div className="font-medium text-[#06152B] mt-1 truncate">
+                  {selectedBooking.screen_name ||
+                    selectedBooking.campaign_name ||
+                    '—'}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 pt-4 border-t border-slate-100">
+              {!['cancelled', 'completed', 'ended'].includes(
+                (selectedBooking.status || '').toLowerCase()
+              ) ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCancelTarget(selectedBooking);
+                    setCancelReason('');
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 h-[42px] rounded-[8px] border border-red-200 bg-red-50/70 text-red-600 hover:bg-red-100/70 text-xs font-medium cursor-pointer transition-colors"
+                >
+                  <Ban size={14} />
+                  <span>Cancel &amp; Refund</span>
+                </button>
+              ) : (
+                <div />
+              )}
+
+              <button
+                type="button"
+                onClick={() => setSelectedBooking(null)}
+                className="px-6 h-[42px] rounded-[8px] bg-[#FED757] hover:bg-[#fecb2e] text-sm font-medium text-[#000000] cursor-pointer transition-colors"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── MODAL 3: DELETE CONFIRMATION MODAL (Consistent 383x276px Figma Spec) ── */}
+      {deleteTarget && (
+        <div
+          onClick={() => !deleting && setDeleteTarget(null)}
+          className="fixed inset-0 bg-black/15 backdrop-blur-md z-50 flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[383px] h-[276px] bg-white rounded-[20px] px-5 pt-[39px] pb-[49px] shadow-2xl flex flex-col justify-between animate-in fade-in zoom-in-95 font-sans"
+          >
+            <h3 className="text-[20px] font-semibold leading-[30px] text-[#16151C] text-center">
+              Are you sure you want to delete this booking?
+            </h3>
+
+            <div className="flex items-center gap-[11px]">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setDeleteTarget(null)}
+                className="flex-1 h-[50px] rounded-[10px] border border-[rgba(162,161,168,0.2)] bg-white hover:bg-slate-50 text-[16px] font-normal leading-[21px] text-[#16151C] flex items-center justify-center cursor-pointer transition-colors"
+              >
+                No
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={handleDeleteBooking}
+                className="flex-1 h-[50px] rounded-[6px] bg-[#D4AF37] hover:bg-[#c5a02c] text-[16px] font-normal leading-[21px] text-[#000000] flex items-center justify-center cursor-pointer transition-colors active:scale-[0.98] disabled:opacity-60"
+              >
+                {deleting ? 'Deleting...' : 'Yes'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── MODAL 4: CANCEL & REFUND BOOKING MODAL ── */}
+      {cancelTarget && (
+        <div
+          onClick={() => !cancelling && setCancelTarget(null)}
+          className="fixed inset-0 bg-black/20 backdrop-blur-md z-[60] flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[440px] bg-white rounded-[20px] p-6 shadow-2xl animate-in fade-in zoom-in-95 font-sans"
+          >
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-[18px] font-semibold text-[#16151C]">
+                Cancel Booking {cancelTarget.booking_number}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setCancelTarget(null)}
+                className="p-1 text-[#788B9A] hover:text-[#16151C] cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleCancelBooking} className="space-y-4">
+              <p className="text-xs text-[#788B9A] leading-relaxed">
+                Cancelling this booking will automatically refund eligible wallet
+                credit to the client.
+              </p>
+
+              <div>
+                <label className="block text-xs font-medium text-[#16151C] mb-1.5">
+                  Cancellation reason
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={cancelReason}
+                  onChange={(e) => setCancelReason(e.target.value)}
+                  placeholder="e.g. Requested by client or screen maintenance"
+                  className="w-full h-[44px] px-3.5 rounded-[10px] border border-[rgba(162,161,168,0.25)] text-sm text-[#16151C] outline-none focus:border-[#D4AF37]"
+                />
+              </div>
+
+              <div className="flex items-center gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setCancelTarget(null)}
+                  className="flex-1 h-[46px] rounded-[10px] border border-[rgba(162,161,168,0.2)] bg-white hover:bg-slate-50 text-sm font-medium text-[#16151C] cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={cancelling}
+                  className="flex-1 h-[46px] rounded-[6px] bg-[#D4AF37] hover:bg-[#c5a02c] text-sm font-medium text-[#000000] cursor-pointer disabled:opacity-60"
+                >
+                  {cancelling ? 'Cancelling...' : 'Confirm Cancel'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ── MODAL 5: FULL SCHEDULE CALENDAR OVERVIEW ("View calendar") ── */}
+      {calendarModalOpen && (
+        <div
+          onClick={() => setCalendarModalOpen(false)}
+          className="fixed inset-0 bg-black/20 backdrop-blur-md z-50 flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[780px] bg-white rounded-[24px] p-6 sm:p-7 shadow-2xl animate-in fade-in zoom-in-95 font-sans"
+          >
+            <div className="flex items-center justify-between pb-4 border-b border-slate-100">
+              <div className="flex items-center gap-4">
+                <h2 className="text-[20px] font-semibold text-[#16151C]">
+                  {new Date(viewYear, viewMonth, 1).toLocaleDateString('en-US', {
+                    month: 'long',
+                    year: 'numeric',
+                  })}
+                </h2>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={goPrevMonth}
+                    className="p-1.5 rounded-lg hover:bg-slate-100 text-[#06152B] cursor-pointer"
+                  >
+                    <ChevronLeft size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={goNextMonth}
+                    className="p-1.5 rounded-lg hover:bg-slate-100 text-[#06152B] cursor-pointer"
+                  >
+                    <ChevronRight size={16} />
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setCalendarModalOpen(false)}
+                className="p-1.5 text-[#344053] hover:bg-slate-100 rounded-lg cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-7 gap-2 text-center text-xs font-semibold text-[#788B9A] mt-4 mb-2">
+              {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
+                <div key={d}>{d}</div>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-7 gap-2">
+              {calendarCells.map((cell) => {
+                const count = bookedDateCounts[cell.key] || 0;
+                const isSelected = selectedDateKey === cell.key;
+                return (
+                  <button
+                    key={cell.key}
+                    type="button"
+                    onClick={() => {
+                      setSelectedDateKey(cell.key);
+                      setCalendarModalOpen(false);
+                    }}
+                    className={`min-h-[68px] p-2 rounded-[10px] border text-left flex flex-col justify-between transition-all cursor-pointer ${
+                      isSelected
+                        ? 'border-[#D4AF37] bg-[#FEF9E7]'
+                        : cell.inCurrentMonth
+                        ? 'border-slate-100 bg-white hover:border-[#FED757]'
+                        : 'border-slate-50 bg-slate-50/50 text-[#788B9A]/50'
+                    }`}
+                  >
+                    <span className="text-xs font-medium text-[#06152B]">
+                      {cell.day}
+                    </span>
+                    {count > 0 && (
+                      <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-[#FED757]/40 text-[#06152B] text-[10px] font-semibold w-fit">
+                        {count} booking{count > 1 ? 's' : ''}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }

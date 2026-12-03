@@ -91,7 +91,7 @@ export const getAllBookings : RequestHandler = async (req, res) => {
     const result = await pool.query(
       `SELECT * FROM (
          SELECT b.id, b.booking_number, 'ad' as booking_type, b.total_cost, b.status,
-                b.start_time, b.created_at, u.name as user_name, u.email as user_email,
+                b.start_time, b.end_time, b.created_at, u.name as user_name, u.email as user_email,
                 s.name as screen_name, c.name as campaign_name
          FROM bookings b
          LEFT JOIN users u ON b.user_id = u.id
@@ -99,12 +99,12 @@ export const getAllBookings : RequestHandler = async (req, res) => {
          LEFT JOIN campaigns c ON b.campaign_id = c.id
          UNION ALL
          SELECT pb.id, pb.booking_number, 'podcast' as booking_type, pb.total_cost, pb.status,
-                pb.start_time, pb.created_at, u.name as user_name, u.email as user_email,
+                pb.start_time, pb.end_time, pb.created_at, u.name as user_name, u.email as user_email,
                 NULL as screen_name, pb.package_type as campaign_name
          FROM podcast_bookings pb
          LEFT JOIN users u ON pb.user_id = u.id
        ) combined
-       ORDER BY created_at DESC LIMIT $1 OFFSET $2`,
+       ORDER BY COALESCE(start_time, created_at) DESC LIMIT $1 OFFSET $2`,
       [Number(limit), offset]
     );
     const count = await pool.query(
@@ -113,6 +113,44 @@ export const getAllBookings : RequestHandler = async (req, res) => {
     res.json({ bookings: result.rows, total: parseInt(count.rows[0].total) });
   } catch (err) {
     res.status(500).json({ message: 'Server error' });
+  }
+};
+
+export const deleteAdminBooking : RequestHandler = async (req, res) => {
+  if (!adminOnly(req, res)) return;
+  try {
+    const { id } = req.params;
+    const bookingType = String(req.query.type || '').toLowerCase();
+
+    if (bookingType === 'podcast') {
+      const delPod = await pool.query('DELETE FROM podcast_bookings WHERE id = $1 RETURNING id', [id]);
+      if (delPod.rows[0]) {
+        res.json({ message: 'Podcast booking deleted successfully' });
+        return;
+      }
+    } else if (bookingType === 'ad') {
+      const delAd = await pool.query('DELETE FROM bookings WHERE id = $1 RETURNING id', [id]);
+      if (delAd.rows[0]) {
+        res.json({ message: 'Booking deleted successfully' });
+        return;
+      }
+    } else {
+      const delAd = await pool.query('DELETE FROM bookings WHERE id = $1 RETURNING id', [id]);
+      if (delAd.rows[0]) {
+        res.json({ message: 'Booking deleted successfully' });
+        return;
+      }
+      const delPod = await pool.query('DELETE FROM podcast_bookings WHERE id = $1 RETURNING id', [id]);
+      if (delPod.rows[0]) {
+        res.json({ message: 'Podcast booking deleted successfully' });
+        return;
+      }
+    }
+
+    res.status(404).json({ message: 'Booking not found' });
+  } catch (err) {
+    console.error('deleteAdminBooking error:', err);
+    res.status(500).json({ message: 'Failed to delete booking' });
   }
 };
 
