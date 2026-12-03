@@ -15,7 +15,6 @@ import {
   PanelRightClose,
   ChevronLeft,
   Play,
-  Trash2,
 } from 'lucide-react';
 
 interface CampaignDetail {
@@ -544,41 +543,36 @@ export default function AdminCampaignDetailPage() {
         </>
       )}
 
-      {/* ── REMOVE CAMPAIGN CONFIRMATION MODAL ── */}
+      {/* ── REMOVE CAMPAIGN CONFIRMATION MODAL (Exact Figma 383x276px Spec) ── */}
       {removeModalOpen && campaign && (
         <div
           onClick={() => !removingCampaign && setRemoveModalOpen(false)}
-          className="fixed inset-0 bg-black/20 backdrop-blur-md z-50 flex items-center justify-center p-4"
+          className="fixed inset-0 bg-black/15 backdrop-blur-md z-50 flex items-center justify-center p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[400px] bg-white rounded-[24px] p-6 shadow-2xl text-center animate-in fade-in zoom-in-95 font-sans"
+            className="w-full max-w-[383px] h-[276px] bg-white rounded-[20px] px-5 pt-[39px] pb-[49px] shadow-2xl flex flex-col justify-between animate-in fade-in zoom-in-95 font-sans"
           >
-            <div className="w-12 h-12 rounded-2xl bg-red-50 flex items-center justify-center mx-auto mb-4">
-              <Trash2 size={22} className="text-red-500" />
-            </div>
-            <h3 className="text-[18px] font-semibold text-[#101828] mb-1.5">
-              Remove Campaign?
+            <h3 className="text-[20px] font-semibold leading-[30px] text-[#16151C] text-center">
+              Are you sure you want to remove this campaign?
             </h3>
-            <p className="text-xs text-[#788B9A] leading-relaxed mb-6">
-              &ldquo;{campaign.name}&rdquo; will be permanently removed from Studio Arella.
-            </p>
-            <div className="flex items-center gap-3">
+
+            <div className="flex items-center gap-[11px]">
               <button
                 type="button"
                 disabled={removingCampaign}
                 onClick={() => setRemoveModalOpen(false)}
-                className="flex-1 h-[44px] rounded-[10px] border border-slate-200 bg-white hover:bg-slate-50 text-sm font-medium text-[#16151C] cursor-pointer transition-colors"
+                className="flex-1 h-[50px] rounded-[10px] border border-[rgba(162,161,168,0.2)] bg-white hover:bg-slate-50 text-[16px] font-normal leading-[21px] text-[#16151C] flex items-center justify-center cursor-pointer transition-colors"
               >
-                Cancel
+                No
               </button>
               <button
                 type="button"
                 disabled={removingCampaign}
                 onClick={handleRemoveCampaign}
-                className="flex-1 h-[44px] rounded-[6px] bg-[#D4AF37] hover:bg-[#c5a02c] text-sm font-medium text-[#16151C] cursor-pointer transition-colors disabled:opacity-60"
+                className="flex-1 h-[50px] rounded-[6px] bg-[#D4AF37] hover:bg-[#c5a02c] text-[16px] font-normal leading-[21px] text-[#000000] flex items-center justify-center cursor-pointer transition-colors active:scale-[0.98] disabled:opacity-60"
               >
-                {removingCampaign ? 'Removing...' : 'Remove Campaign'}
+                {removingCampaign ? 'Removing...' : 'Yes'}
               </button>
             </div>
           </div>
