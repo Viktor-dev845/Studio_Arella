@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, useMemo, useCallback } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import api from '@/lib/api';
 import { useToast } from '@/components/ui/ToastProvider';
 import {
@@ -114,6 +115,7 @@ function normalizeStatusGroup(status?: string | null): string {
 }
 
 export default function AdminBookingsPage() {
+  const router = useRouter();
   const { toast } = useToast();
 
   const [bookings, setBookings] = useState<BookingRecord[]>([]);
@@ -934,8 +936,11 @@ export default function AdminBookingsPage() {
                                       type="button"
                                       onClick={(e) => {
                                         e.stopPropagation();
-                                        setSelectedDateKey(cell.key);
-                                        setSelectedBooking(b);
+                                        router.push(
+                                          `/admin/bookings/${b.id}?type=${encodeURIComponent(
+                                            b.booking_type || 'ad'
+                                          )}`
+                                        );
                                       }}
                                       title={`${pillLabel} • ${formatCalendarPillTime(b)} (${b.booking_number})`}
                                       className="w-full h-[20px] px-2 rounded-[4px] bg-[#FED757] hover:bg-[#fecb2e] text-[#000000] text-[10px] font-normal leading-none flex items-center justify-center truncate transition-colors cursor-pointer"
@@ -947,7 +952,11 @@ export default function AdminBookingsPage() {
                                         type="button"
                                         onClick={(e) => {
                                           e.stopPropagation();
-                                          setSelectedBooking(b);
+                                          router.push(
+                                            `/admin/bookings/${b.id}?type=${encodeURIComponent(
+                                              b.booking_type || 'ad'
+                                            )}`
+                                          );
                                         }}
                                         title={`View booking ${b.booking_number}`}
                                         className="w-full h-[20px] px-2 rounded-[4px] bg-[#000000] hover:bg-neutral-800 text-white text-[10px] font-normal leading-none flex items-center justify-center truncate transition-colors cursor-pointer"
@@ -1109,15 +1118,16 @@ export default function AdminBookingsPage() {
 
                     {/* Action Icon Circles: Gold Eye (#FED757) + Black Trash (#000000) */}
                     <div className="flex items-center sm:justify-end gap-[20px]">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedBooking(b)}
+                      <Link
+                        href={`/admin/bookings/${b.id}?type=${encodeURIComponent(
+                          b.booking_type || 'ad'
+                        )}`}
                         title="View booking details"
                         aria-label="View booking details"
                         className="w-[40px] h-[40px] rounded-full bg-[#FED757] hover:bg-[#fecb2e] flex items-center justify-center transition-all cursor-pointer active:scale-95 shrink-0"
                       >
                         <Eye size={16} className="text-white stroke-[2]" />
-                      </button>
+                      </Link>
 
                       <button
                         type="button"

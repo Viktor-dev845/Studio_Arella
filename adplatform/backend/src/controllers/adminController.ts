@@ -116,6 +116,80 @@ export const getAllBookings : RequestHandler = async (req, res) => {
   }
 };
 
+export const getAdminBookingDetails : RequestHandler = async (req, res) => {
+  if (!adminOnly(req, res)) return;
+  try {
+    const { id } = req.params;
+    const bookingType = String(req.query.type || '').toLowerCase();
+
+    const queryPodcast = async () => {
+      const podRes = await pool.query(
+        `SELECT pb.*,
+                'podcast' as booking_type,
+                u.name as user_name,
+                u.business_name as user_business_name,
+                u.email as user_email,
+                u.avatar as user_avatar,
+                (pb.series_id IS NOT NULL) as is_recurring
+         FROM podcast_bookings pb
+         LEFT JOIN users u ON pb.user_id = u.id
+         WHERE pb.id = $1`,
+        [id]
+      );
+      return podRes.rows[0] || null;
+    };
+
+    const queryAd = async () => {
+      const adRes = await pool.query(
+        `SELECT b.*,
+                'ad' as booking_type,
+                u.name as user_name,
+                u.business_name as user_business_name,
+                u.email as user_email,
+                u.avatar as user_avatar,
+                s.name as screen_name,
+                s.location as screen_location,
+                c.name as campaign_name,
+                c.description as campaign_description,
+                a.title as creative_title,
+                a.description as creative_description,
+                false as is_recurring
+         FROM bookings b
+         LEFT JOIN users u ON b.user_id = u.id
+         LEFT JOIN screens s ON b.screen_id = s.id
+         LEFT JOIN campaigns c ON b.campaign_id = c.id
+         LEFT JOIN ads a ON b.ad_id = a.id
+         WHERE b.id = $1`,
+        [id]
+      );
+      return adRes.rows[0] || null;
+    };
+
+    let booking = null;
+    if (bookingType === 'podcast') {
+      booking = (await queryPodcast()) || (await queryAd());
+    } else if (bookingType === 'ad') {
+      booking = (await queryAd()) || (await queryPodcast());
+    } else {
+      booking = (await queryPodcast()) || (await queryAd());
+    }
+
+    if (!booking) {
+      res.status(404).json({ message: 'Booking not found' });
+      return;
+    }
+
+    res.json({ booking });
+  } catch (err: any) {
+    if (err?.code === '22P02') {
+      res.status(404).json({ message: 'Booking not found' });
+      return;
+    }
+    console.error('getAdminBookingDetails error:', err);
+    res.status(500).json({ message: 'Failed to load booking details' });
+  }
+};
+
 export const deleteAdminBooking : RequestHandler = async (req, res) => {
   if (!adminOnly(req, res)) return;
   try {
