@@ -38,12 +38,9 @@ interface BookingRecord {
 }
 
 const FILTER_OPTIONS = [
+  { key: 'all', label: 'All' },
   { key: 'podcast', label: 'Podcast' },
-  { key: 'ad', label: 'Screen Ad' },
-  { key: 'active', label: 'Active' },
-  { key: 'pending', label: 'Pending' },
-  { key: 'completed', label: 'Completed' },
-  { key: 'cancelled', label: 'Cancelled' },
+  { key: 'ad', label: 'Screen Ads' },
 ];
 
 const WEEKDAY_LABELS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
@@ -129,7 +126,7 @@ export default function AdminBookingsPage() {
   const [filterOpen, setFilterOpen] = useState(false);
   const [filterSearch, setFilterSearch] = useState('');
   const [activeFilters, setActiveFilters] = useState<string[]>([]);
-  const [draftFilters, setDraftFilters] = useState<string[]>(['podcast']);
+  const [draftFilters, setDraftFilters] = useState<string[]>(['all']);
 
   // Sorting
   const [sortBy, setSortBy] = useState<'date' | 'time' | 'type'>('date');
@@ -269,19 +266,34 @@ export default function AdminBookingsPage() {
   };
 
   const openFilterModal = () => {
-    setDraftFilters(activeFilters.length > 0 ? [...activeFilters] : ['podcast']);
+    setDraftFilters(activeFilters.length > 0 ? [...activeFilters] : ['all']);
     setFilterSearch('');
     setFilterOpen(true);
   };
 
   const toggleDraftFilter = (key: string) => {
-    setDraftFilters((prev) =>
-      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
-    );
+    if (key === 'all') {
+      setDraftFilters(['all']);
+      return;
+    }
+    setDraftFilters((prev) => {
+      const withoutAll = prev.filter((k) => k !== 'all');
+      const next = withoutAll.includes(key)
+        ? withoutAll.filter((k) => k !== key)
+        : [...withoutAll, key];
+      return next.length === 0 ? ['all'] : next;
+    });
   };
 
   const handleApplyFilters = () => {
-    setActiveFilters([...draftFilters]);
+    if (
+      draftFilters.includes('all') ||
+      (draftFilters.includes('podcast') && draftFilters.includes('ad'))
+    ) {
+      setActiveFilters([]);
+    } else {
+      setActiveFilters(draftFilters.filter((k) => k !== 'all'));
+    }
     setFilterOpen(false);
   };
 
@@ -1135,7 +1147,7 @@ export default function AdminBookingsPage() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[383px] min-h-[433px] bg-white rounded-[20px] px-5 pt-5 pb-[44px] shadow-2xl flex flex-col justify-between animate-in fade-in zoom-in-95 font-sans"
+            className="w-full max-w-[383px] h-[433px] bg-white rounded-[20px] px-5 pt-5 pb-[56px] shadow-2xl flex flex-col justify-between animate-in fade-in zoom-in-95 font-sans"
           >
             <div>
               <h2 className="text-[20px] font-semibold leading-[30px] text-[#16151C]">
@@ -1156,13 +1168,13 @@ export default function AdminBookingsPage() {
                 />
               </div>
 
-              {/* Filter Options */}
+              {/* Filter Options ("All bookings": All / Podcast / Screen Ads) */}
               <div className="mt-[19px] space-y-4">
                 <h3 className="text-[16px] font-semibold leading-6 text-[#16151C]">
                   All bookings
                 </h3>
 
-                <div className="grid grid-cols-2 gap-x-[30px] gap-y-[12px]">
+                <div className="grid grid-cols-[117px_auto] gap-x-[30px] gap-y-[10px]">
                   {visibleFilterOptions.map((opt) => {
                     const isChecked = draftFilters.includes(opt.key);
                     return (
@@ -1170,18 +1182,20 @@ export default function AdminBookingsPage() {
                         key={opt.key}
                         type="button"
                         onClick={() => toggleDraftFilter(opt.key)}
-                        className="flex items-center gap-[10px] text-left cursor-pointer group select-none"
+                        className="flex items-center gap-[10px] h-6 text-left cursor-pointer group select-none"
                       >
-                        <span
-                          className={`w-6 h-6 rounded-[4px] flex items-center justify-center shrink-0 transition-all ${
-                            isChecked
-                              ? 'bg-[#FED757] border border-[#FED757]'
-                              : 'bg-white border-[1.5px] border-[rgba(162,161,168,0.2)] group-hover:border-[#FED757]'
-                          }`}
-                        >
-                          {isChecked && (
-                            <Check size={14} className="text-white stroke-[2.8]" />
-                          )}
+                        <span className="w-6 h-6 flex items-center justify-center shrink-0">
+                          <span
+                            className={`w-5 h-5 flex items-center justify-center transition-all ${
+                              isChecked
+                                ? 'rounded-[5px] bg-[#FED757] border border-[#FED757]'
+                                : 'rounded-[4px] bg-white border-[1.5px] border-[rgba(162,161,168,0.2)] group-hover:border-[#FED757]'
+                            }`}
+                          >
+                            {isChecked && (
+                              <Check size={13} className="text-white stroke-[2.8]" />
+                            )}
+                          </span>
                         </span>
                         <span className="text-[16px] font-light leading-6 text-[#16151C] whitespace-nowrap">
                           {opt.label}
@@ -1193,18 +1207,18 @@ export default function AdminBookingsPage() {
               </div>
             </div>
 
-            <div className="flex items-center gap-[11px] pt-10">
+            <div className="flex items-center gap-[11px]">
               <button
                 type="button"
                 onClick={() => setFilterOpen(false)}
-                className="flex-1 h-[50px] bg-white hover:bg-slate-50 border border-[rgba(162,161,168,0.2)] rounded-[10px] text-[16px] font-normal leading-[21px] text-[#16151C] flex items-center justify-center transition-colors cursor-pointer"
+                className="w-[166px] flex-1 h-[50px] bg-white hover:bg-slate-50 border border-[rgba(162,161,168,0.2)] rounded-[10px] text-[16px] font-normal leading-[21px] text-[#16151C] flex items-center justify-center transition-colors cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={handleApplyFilters}
-                className="flex-1 h-[50px] bg-[#FED757] hover:bg-[#fecb2e] rounded-[6px] text-[16px] font-normal leading-[21px] text-[#000000] flex items-center justify-center transition-colors cursor-pointer active:scale-[0.98]"
+                className="w-[166px] flex-1 h-[50px] bg-[#FED757] hover:bg-[#fecb2e] rounded-[6px] text-[16px] font-normal leading-[21px] text-[#000000] flex items-center justify-center transition-colors cursor-pointer active:scale-[0.98]"
               >
                 Apply
               </button>
