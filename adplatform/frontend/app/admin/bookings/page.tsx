@@ -20,8 +20,6 @@ import {
   Check,
   X,
   Ban,
-  ChevronLeft,
-  ChevronRight,
 } from 'lucide-react';
 
 interface BookingRecord {
@@ -49,6 +47,7 @@ const FILTER_OPTIONS = [
 ];
 
 const WEEKDAY_LABELS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+const FULL_WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 function getBookingDateObj(b: BookingRecord): Date | null {
   const raw = b.start_time || b.created_at;
@@ -74,6 +73,17 @@ function formatRowTime(b: BookingRecord): string {
   hours = hours % 12;
   if (hours === 0) hours = 12;
   return `${String(hours).padStart(2, '0')}:${minutes} ${ampm}`;
+}
+
+function formatCalendarPillTime(b: BookingRecord): string {
+  const d = getBookingDateObj(b);
+  if (!d) return '—';
+  let hours = d.getHours();
+  const minutes = String(d.getMinutes()).padStart(2, '0');
+  const ampm = hours >= 12 ? 'PM' : 'AM';
+  hours = hours % 12;
+  if (hours === 0) hours = 12;
+  return `${hours}:${minutes} ${ampm}`;
 }
 
 function formatDurationLabel(b: BookingRecord): string {
@@ -128,12 +138,12 @@ export default function AdminBookingsPage() {
   // Row checkbox selection
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
-  // Mini calendar state
+  // Mini calendar & inline monthly calendar view state
   const today = useMemo(() => new Date(), []);
   const [viewYear, setViewYear] = useState(today.getFullYear());
   const [viewMonth, setViewMonth] = useState(today.getMonth());
   const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null);
-  const [calendarModalOpen, setCalendarModalOpen] = useState(false);
+  const [viewMode, setViewMode] = useState<'list' | 'calendar'>('list');
 
   // View details modal & Delete/Cancel modals
   const [selectedBooking, setSelectedBooking] = useState<BookingRecord | null>(null);
@@ -207,7 +217,7 @@ export default function AdminBookingsPage() {
   }, [viewYear, viewMonth]);
 
   const calendarHeaderLabel = useMemo(() => {
-    if (selectedDateKey) {
+    if (selectedDateKey && calendarCells.some((c) => c.key === selectedDateKey)) {
       const [y, m, d] = selectedDateKey.split('-').map(Number);
       const dt = new Date(y, m - 1, d);
       return dt.toLocaleDateString('en-US', {
@@ -216,9 +226,20 @@ export default function AdminBookingsPage() {
         year: 'numeric',
       });
     }
+    if (today.getFullYear() === viewYear && today.getMonth() === viewMonth) {
+      return today.toLocaleDateString('en-US', {
+        month: 'long',
+        day: 'numeric',
+        year: 'numeric',
+      });
+    }
     const dt = new Date(viewYear, viewMonth, 1);
-    return dt.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-  }, [selectedDateKey, viewYear, viewMonth]);
+    return dt.toLocaleDateString('en-US', {
+      month: 'long',
+      day: 'numeric',
+      year: 'numeric',
+    });
+  }, [selectedDateKey, calendarCells, viewYear, viewMonth, today]);
 
   const goPrevMonth = () => {
     if (viewMonth === 0) {
@@ -263,6 +284,56 @@ export default function AdminBookingsPage() {
     setActiveFilters([...draftFilters]);
     setFilterOpen(false);
   };
+
+  // Bookings filtered by search + type/status filters (ignoring selectedDateKey) for the monthly calendar grid
+  const calendarBookingsByDate = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const typeFilters: string[] = activeFilters.filter(
+      (f) => f === 'podcast' || f === 'ad'
+    );
+    const statusFilters: string[] = activeFilters.filter(
+      (f) => f !== 'podcast' && f !== 'ad'
+    );
+
+    const map: Record<string, BookingRecord[]> = {};
+
+    bookings.forEach((b) => {
+      const typeLabel = b.booking_type === 'podcast' ? 'podcast' : 'screen ad';
+      const matchesSearch =
+        !q ||
+        (b.booking_number || '').toLowerCase().includes(q) ||
+        (b.user_name || '').toLowerCase().includes(q) ||
+        (b.user_email || '').toLowerCase().includes(q) ||
+        (b.screen_name || '').toLowerCase().includes(q) ||
+        (b.campaign_name || '').toLowerCase().includes(q) ||
+        typeLabel.includes(q);
+
+      const matchesType =
+        typeFilters.length === 0 || typeFilters.includes(b.booking_type);
+
+      const matchesStatus =
+        statusFilters.length === 0 ||
+        statusFilters.includes(normalizeStatusGroup(b.status));
+
+      if (!matchesSearch || !matchesType || !matchesStatus) return;
+
+      const d = getBookingDateObj(b);
+      if (!d) return;
+      const k = dateKey(d);
+      if (!map[k]) map[k] = [];
+      map[k].push(b);
+    });
+
+    Object.values(map).forEach((arr) => {
+      arr.sort((a, b) => {
+        const da = getBookingDateObj(a)?.getTime() || 0;
+        const db = getBookingDateObj(b)?.getTime() || 0;
+        return da - db;
+      });
+    });
+
+    return map;
+  }, [bookings, searchQuery, activeFilters]);
 
   const filteredBookings = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -459,6 +530,40 @@ export default function AdminBookingsPage() {
 
   const todayKeyStr = dateKey(today);
 
+  // Active highlighted day in the right-hand monthly calendar grid
+  const activeCalendarDateKey = useMemo(() => {
+    if (selectedDateKey) return selectedDateKey;
+    if (today.getFullYear() === viewYear && today.getMonth() === viewMonth) {
+      return todayKeyStr;
+    }
+    const firstBookedCell = calendarCells.find(
+      (c) => c.inCurrentMonth && (calendarBookingsByDate[c.key]?.length || 0) > 0
+    );
+    return firstBookedCell ? firstBookedCell.key : null;
+  }, [
+    selectedDateKey,
+    today,
+    viewYear,
+    viewMonth,
+    todayKeyStr,
+    calendarCells,
+    calendarBookingsByDate,
+  ]);
+
+  const activeWeekdayCol = useMemo(() => {
+    if (!activeCalendarDateKey) return -1;
+    const idx = calendarCells.findIndex((c) => c.key === activeCalendarDateKey);
+    return idx >= 0 ? idx % 7 : -1;
+  }, [activeCalendarDateKey, calendarCells]);
+
+  const calendarWeeks = useMemo(() => {
+    const weeks: (typeof calendarCells)[] = [];
+    for (let i = 0; i < calendarCells.length; i += 7) {
+      weeks.push(calendarCells.slice(i, i + 7));
+    }
+    return weeks;
+  }, [calendarCells]);
+
   return (
     <div className="space-y-6 max-w-[1400px] mx-auto text-[#06152B] font-sans pb-8">
       {/* ── TOP HEADER / BREADCRUMB BAR (Figma SnowUI Specification) ── */}
@@ -597,7 +702,15 @@ export default function AdminBookingsPage() {
           {/* Gold "View calendar" CTA Button (172x42px, #FED757, radius 10px) */}
           <button
             type="button"
-            onClick={() => setCalendarModalOpen(true)}
+            onClick={() =>
+              setViewMode((prev) => (prev === 'calendar' ? 'list' : 'calendar'))
+            }
+            aria-pressed={viewMode === 'calendar'}
+            title={
+              viewMode === 'calendar'
+                ? 'Switch back to booking list'
+                : 'View full monthly calendar'
+            }
             className="mx-auto w-[172px] h-[42px] bg-[#FED757] hover:bg-[#fecb2e] rounded-[10px] text-[14px] font-normal leading-[18px] text-[#000000] flex items-center justify-center transition-all cursor-pointer active:scale-[0.98]"
           >
             View calendar
@@ -698,8 +811,157 @@ export default function AdminBookingsPage() {
           </div>
         </aside>
 
-        {/* ── RIGHT COLUMN: TABLE HEADING + FLOATING SCHEDULE CARDS (866px) ── */}
+        {/* ── RIGHT COLUMN: INLINE MONTHLY CALENDAR GRID (868×771px) OR SCHEDULE LIST ── */}
         <section className="flex-1 min-w-0 w-full">
+          {viewMode === 'calendar' ? (
+            <div className="bg-white rounded-[5px] min-h-[771px] flex flex-col overflow-hidden">
+              {/* Top Month Label + Slate Prev/Next Triangle Controls */}
+              <div className="flex items-center justify-between px-6 sm:px-7 pt-5 pb-3">
+                <span className="text-[13px] font-normal leading-4 text-[#06152B]">
+                  {calendarHeaderLabel}
+                </span>
+
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={goPrevMonth}
+                    aria-label="Previous month"
+                    className="p-1 text-[#788B9A] hover:text-[#06152B] transition-colors cursor-pointer"
+                  >
+                    <svg width="8" height="9" viewBox="0 0 9 10" fill="currentColor">
+                      <path d="M7.5 1.2L1.5 5L7.5 8.8V1.2Z" />
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={goNextMonth}
+                    aria-label="Next month"
+                    className="p-1 text-[#788B9A] hover:text-[#06152B] transition-colors cursor-pointer"
+                  >
+                    <svg width="8" height="9" viewBox="0 0 9 10" fill="currentColor">
+                      <path d="M1.5 1.2L7.5 5L1.5 8.8V1.2Z" />
+                    </svg>
+                  </button>
+                </div>
+              </div>
+
+              {/* 7-Column Weekday Header Row with #FED757 Active Column Underline */}
+              <div className="grid grid-cols-7 border-b border-[#F1F4FA]">
+                {FULL_WEEKDAY_LABELS.map((dayName, colIdx) => {
+                  const isActiveCol = colIdx === activeWeekdayCol;
+                  return (
+                    <div
+                      key={dayName}
+                      className="relative py-5 text-center text-[13.5px] font-medium leading-[18px] text-[#06152B]"
+                    >
+                      {dayName}
+                      {isActiveCol && (
+                        <span className="absolute left-0 right-0 -bottom-[1px] h-[2px] bg-[#FED757]" />
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Monthly Week Rows (Horizontal dividers only, exact 128px row rhythm) */}
+              <div className="flex-1 flex flex-col divide-y divide-[#F1F4FA]">
+                {calendarWeeks.map((week, weekIdx) => (
+                  <div
+                    key={week[0]?.key || weekIdx}
+                    className="grid grid-cols-7 flex-1 min-h-[128px]"
+                  >
+                    {week.map((cell) => {
+                      const dayBookings = calendarBookingsByDate[cell.key] || [];
+                      const isActiveDay = activeCalendarDateKey === cell.key;
+                      const paddedDay = String(cell.day).padStart(2, '0');
+                      const visibleBookings = dayBookings.slice(0, 2);
+                      const extraCount = dayBookings.length - visibleBookings.length;
+
+                      return (
+                        <div
+                          key={cell.key}
+                          role="button"
+                          tabIndex={0}
+                          onClick={() =>
+                            setSelectedDateKey((prev) =>
+                              prev === cell.key ? null : cell.key
+                            )
+                          }
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              setSelectedDateKey((prev) =>
+                                prev === cell.key ? null : cell.key
+                              );
+                            }
+                          }}
+                          className="px-1.5 sm:px-2.5 py-3 flex flex-col items-center justify-center text-center cursor-pointer hover:bg-[#F1F4FA]/35 transition-colors select-none"
+                        >
+                          {/* Zero-padded 2-digit day number */}
+                          <span
+                            className={`text-[18px] sm:text-[21px] leading-[26px] transition-colors ${
+                              isActiveDay
+                                ? 'font-bold text-[#FED757]'
+                                : cell.inCurrentMonth
+                                ? 'font-semibold text-[#4D5A68]'
+                                : 'font-medium text-[#788B9A]/45'
+                            }`}
+                          >
+                            {paddedDay}
+                          </span>
+
+                          {/* Gold Event Pills (+ Black Time Pill when Day is Selected/Active) */}
+                          {visibleBookings.length > 0 && (
+                            <div className="mt-1.5 w-full max-w-[103px] flex flex-col items-center gap-[5px]">
+                              {visibleBookings.map((b) => {
+                                const pillLabel =
+                                  b.booking_type === 'podcast' ? 'podcast' : 'Ad';
+                                return (
+                                  <React.Fragment key={b.id}>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setSelectedDateKey(cell.key);
+                                        setSelectedBooking(b);
+                                      }}
+                                      title={`${pillLabel} • ${formatCalendarPillTime(b)} (${b.booking_number})`}
+                                      className="w-full h-[20px] px-2 rounded-[4px] bg-[#FED757] hover:bg-[#fecb2e] text-[#000000] text-[10px] font-normal leading-none flex items-center justify-center truncate transition-colors cursor-pointer"
+                                    >
+                                      {pillLabel}
+                                    </button>
+                                    {isActiveDay && (
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setSelectedBooking(b);
+                                        }}
+                                        title={`View booking ${b.booking_number}`}
+                                        className="w-full h-[20px] px-2 rounded-[4px] bg-[#000000] hover:bg-neutral-800 text-white text-[10px] font-normal leading-none flex items-center justify-center truncate transition-colors cursor-pointer"
+                                      >
+                                        {formatCalendarPillTime(b)}
+                                      </button>
+                                    )}
+                                  </React.Fragment>
+                                );
+                              })}
+                              {extraCount > 0 && (
+                                <span className="text-[9.5px] font-medium text-[#788B9A] leading-none pt-0.5">
+                                  +{extraCount} more
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <>
           {/* Table Heading Row (Checkbox + Date ▾ + Time ▾ + Duration ▾) */}
           <div className="hidden sm:grid grid-cols-[50px_1.35fr_1.15fr_1fr_110px] items-center px-[30px] pb-4 text-[12.64px] font-normal text-[#06152B]/70 select-none">
             <div>
@@ -860,6 +1122,8 @@ export default function AdminBookingsPage() {
               })
             )}
           </div>
+            </>
+          )}
         </section>
       </div>
 
@@ -1160,93 +1424,6 @@ export default function AdminBookingsPage() {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
-
-      {/* ── MODAL 5: FULL SCHEDULE CALENDAR OVERVIEW ("View calendar") ── */}
-      {calendarModalOpen && (
-        <div
-          onClick={() => setCalendarModalOpen(false)}
-          className="fixed inset-0 bg-black/20 backdrop-blur-md z-50 flex items-center justify-center p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[780px] bg-white rounded-[24px] p-6 sm:p-7 shadow-2xl animate-in fade-in zoom-in-95 font-sans"
-          >
-            <div className="flex items-center justify-between pb-4 border-b border-slate-100">
-              <div className="flex items-center gap-4">
-                <h2 className="text-[20px] font-semibold text-[#16151C]">
-                  {new Date(viewYear, viewMonth, 1).toLocaleDateString('en-US', {
-                    month: 'long',
-                    year: 'numeric',
-                  })}
-                </h2>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={goPrevMonth}
-                    className="p-1.5 rounded-lg hover:bg-slate-100 text-[#06152B] cursor-pointer"
-                  >
-                    <ChevronLeft size={16} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={goNextMonth}
-                    className="p-1.5 rounded-lg hover:bg-slate-100 text-[#06152B] cursor-pointer"
-                  >
-                    <ChevronRight size={16} />
-                  </button>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setCalendarModalOpen(false)}
-                className="p-1.5 text-[#344053] hover:bg-slate-100 rounded-lg cursor-pointer"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-7 gap-2 text-center text-xs font-semibold text-[#788B9A] mt-4 mb-2">
-              {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
-                <div key={d}>{d}</div>
-              ))}
-            </div>
-
-            <div className="grid grid-cols-7 gap-2">
-              {calendarCells.map((cell) => {
-                const count = bookedDateCounts[cell.key] || 0;
-                const isSelected = selectedDateKey === cell.key;
-                return (
-                  <button
-                    key={cell.key}
-                    type="button"
-                    onClick={() => {
-                      setSelectedDateKey(cell.key);
-                      setCalendarModalOpen(false);
-                    }}
-                    className={`min-h-[68px] p-2 rounded-[10px] border text-left flex flex-col justify-between transition-all cursor-pointer ${
-                      isSelected
-                        ? 'border-[#D4AF37] bg-[#FEF9E7]'
-                        : cell.inCurrentMonth
-                        ? 'border-slate-100 bg-white hover:border-[#FED757]'
-                        : 'border-slate-50 bg-slate-50/50 text-[#788B9A]/50'
-                    }`}
-                  >
-                    <span className="text-xs font-medium text-[#06152B]">
-                      {cell.day}
-                    </span>
-                    {count > 0 && (
-                      <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-[#FED757]/40 text-[#06152B] text-[10px] font-semibold w-fit">
-                        {count} booking{count > 1 ? 's' : ''}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
           </div>
         </div>
       )}
