@@ -37,8 +37,12 @@ interface BookingDetailData {
   is_recurring?: boolean;
   screen_name?: string | null;
   screen_location?: string | null;
+  campaign_id?: string | null;
   campaign_name?: string | null;
   campaign_description?: string | null;
+  campaign_budget?: number | string | null;
+  campaign_start_date?: string | null;
+  campaign_end_date?: string | null;
   creative_title?: string | null;
   creative_description?: string | null;
   created_at?: string;
@@ -67,7 +71,36 @@ function formatScheduleDate(dateStr?: string | null): string {
   });
 }
 
-function formatCompactDuration(b: BookingDetailData): string {
+function formatBookingDuration(b: BookingDetailData): string {
+  if (b.booking_type === 'ad') {
+    const rangeStart = b.campaign_start_date || b.start_time;
+    const rangeEnd = b.campaign_end_date || b.end_time;
+    if (rangeStart && rangeEnd) {
+      const diffMs = new Date(rangeEnd).getTime() - new Date(rangeStart).getTime();
+      const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24));
+      if (diffDays >= 28) {
+        const months = Math.max(1, Math.round(diffDays / 30));
+        return `${months} ${months === 1 ? 'month' : 'months'}`;
+      }
+      if (diffDays >= 7 && diffDays % 7 === 0) {
+        const weeks = diffDays / 7;
+        return `${weeks} ${weeks === 1 ? 'week' : 'weeks'}`;
+      }
+      if (diffDays >= 1) {
+        return `${diffDays} ${diffDays === 1 ? 'day' : 'days'}`;
+      }
+      const mins = Math.round(diffMs / 60000);
+      if (mins >= 60) {
+        const hrs = Math.floor(mins / 60);
+        const rem = mins % 60;
+        const hrLabel = `${hrs} ${hrs === 1 ? 'hour' : 'hours'}`;
+        return rem > 0 ? `${hrLabel} ${rem} mins` : hrLabel;
+      }
+      if (mins > 0) return `${mins} mins`;
+    }
+    return 'Standard slot';
+  }
+
   let mins = Number(b.duration_minutes || 0);
   if (!mins && b.start_time && b.end_time) {
     const diff = Math.round(
@@ -181,28 +214,43 @@ export default function AdminBookingDetailsPage() {
     booking?.user_email ||
     'Client';
 
-  const typeBadgeLabel =
-    booking?.booking_type === 'podcast' ? 'Podcast' : 'Screen Ad';
+  const isPodcast = booking?.booking_type === 'podcast';
+  const typeBadgeLabel = isPodcast ? 'Podcast' : 'Advertiser';
+  const billingRowLabel = isPodcast ? 'Billing' : 'Budget';
+  const billingAmount = isPodcast
+    ? Number(booking?.total_cost || 0)
+    : Number(booking?.total_cost || booking?.campaign_budget || 0);
 
-  const rawDate = booking?.start_time || booking?.created_at;
+  const rawDate = booking?.start_time || booking?.campaign_start_date || booking?.created_at;
   const scheduleDateStr = formatScheduleDate(rawDate);
   const startTimeStr = formatCompactTime(booking?.start_time || booking?.created_at);
-  const endTimeStr = formatCompactTime(booking?.end_time);
   const isRecurring = Boolean(booking?.is_recurring || booking?.series_id);
+  const recurringSuffixLabel = isPodcast
+    ? '(Recurring schedule)'
+    : '(Recurring campaign)';
+
+  const endDisplayStr = isPodcast
+    ? formatCompactTime(booking?.end_time)
+    : (() => {
+        const rawEnd = booking?.campaign_end_date || booking?.end_time;
+        if (!rawEnd) return '';
+        const formatted = formatScheduleDate(rawEnd);
+        return formatted === '—' ? '' : formatted;
+      })();
 
   const statusRaw = (booking?.status || '').toLowerCase().trim();
   let statusWord = 'Pending';
   let statusColorClass = 'text-[#D4AF37]';
-  let statusTimeSuffix = endTimeStr ? ` (Ends by ${endTimeStr})` : '';
+  let statusTimeSuffix = endDisplayStr ? ` (Ends by ${endDisplayStr})` : '';
 
   if (statusRaw === 'confirmed' || statusRaw === 'active' || statusRaw === 'in_progress') {
     statusWord = 'Active';
     statusColorClass = 'text-[#03C5D2]';
-    statusTimeSuffix = endTimeStr ? ` (Ends by ${endTimeStr})` : '';
+    statusTimeSuffix = endDisplayStr ? ` (Ends by ${endDisplayStr})` : '';
   } else if (statusRaw === 'completed' || statusRaw === 'ended') {
     statusWord = 'Completed';
     statusColorClass = 'text-[#059669]';
-    statusTimeSuffix = endTimeStr ? ` (Ended by ${endTimeStr})` : '';
+    statusTimeSuffix = endDisplayStr ? ` (Ended by ${endDisplayStr})` : '';
   } else if (statusRaw === 'cancelled' || statusRaw === 'canceled') {
     statusWord = 'Cancelled';
     statusColorClass = 'text-[#E93131]';
@@ -398,17 +446,17 @@ export default function AdminBookingDetailsPage() {
                   <span className="text-[#101828]">
                     {scheduleDateStr}
                     {startTimeStr ? `\u00A0\u00A0${startTimeStr}` : ''}
-                    {isRecurring ? '\u00A0\u00A0(Recurring schedule)' : ''}
+                    {isRecurring ? `\u00A0\u00A0${recurringSuffixLabel}` : ''}
                   </span>
                 </div>
 
-                {/* Billing */}
+                {/* Billing (Podcast) / Budget (Advertiser) */}
                 <div className="flex flex-col sm:flex-row sm:items-start gap-1 sm:gap-3">
                   <span className="w-[104px] shrink-0 text-[#101828]">
-                    Billing
+                    {billingRowLabel}
                   </span>
                   <span className="text-[#101828]">
-                    NGN{Number(booking.total_cost || 0).toLocaleString()}
+                    NGN{billingAmount.toLocaleString()}
                   </span>
                 </div>
 
@@ -418,7 +466,7 @@ export default function AdminBookingDetailsPage() {
                     Duration
                   </span>
                   <span className="text-[#101828]">
-                    {formatCompactDuration(booking)}
+                    {formatBookingDuration(booking)}
                   </span>
                 </div>
 

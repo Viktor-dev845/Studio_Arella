@@ -151,9 +151,12 @@ export const getAdminBookingDetails : RequestHandler = async (req, res) => {
                 s.location as screen_location,
                 c.name as campaign_name,
                 c.description as campaign_description,
+                c.budget as campaign_budget,
+                c.start_date as campaign_start_date,
+                c.end_date as campaign_end_date,
                 a.title as creative_title,
                 a.description as creative_description,
-                false as is_recurring
+                ((SELECT COUNT(*) FROM booking_slots bs WHERE bs.booking_id = b.id) > 1 OR b.campaign_id IS NOT NULL) as is_recurring
          FROM bookings b
          LEFT JOIN users u ON b.user_id = u.id
          LEFT JOIN screens s ON b.screen_id = s.id
