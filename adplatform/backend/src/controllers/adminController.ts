@@ -193,6 +193,94 @@ export const getAdminBookingDetails : RequestHandler = async (req, res) => {
   }
 };
 
+export const updateAdminBookingStatus : RequestHandler = async (req, res) => {
+  if (!adminOnly(req, res)) return;
+  try {
+    const { id } = req.params;
+    const bookingType = String(req.body?.type || req.query?.type || '').toLowerCase();
+
+    const activatePodcast = async () => {
+      const podRes = await pool.query(
+        `UPDATE podcast_bookings
+         SET status = 'confirmed', updated_at = NOW()
+         WHERE id = $1
+         RETURNING *`,
+        [id]
+      );
+      const row = podRes.rows[0];
+      if (!row) return null;
+      if (row.user_id) {
+        createNotification({
+          user_id: row.user_id,
+          type: 'booking_updated',
+          title: 'Studio session started',
+          body: `Your podcast studio session ${row.booking_number} is now active.`,
+          link: '/bookings?tab=podcast',
+        });
+      }
+      return { ...row, booking_type: 'podcast' };
+    };
+
+    const activateAd = async () => {
+      const adRes = await pool.query(
+        `UPDATE bookings
+         SET status = 'active'
+         WHERE id = $1
+         RETURNING *`,
+        [id]
+      );
+      const row = adRes.rows[0];
+      if (!row) return null;
+      await pool
+        .query(
+          `UPDATE booking_slots SET status = 'active', locked_until = NULL WHERE booking_id = $1`,
+          [id]
+        )
+        .catch(() => {});
+      if (row.campaign_id) {
+        await pool
+          .query(
+            `UPDATE campaigns SET status = 'active' WHERE id = $1 AND status = 'pending'`,
+            [row.campaign_id]
+          )
+          .catch(() => {});
+      }
+      if (row.user_id) {
+        createNotification({
+          user_id: row.user_id,
+          type: 'booking_updated',
+          title: 'Booking activated',
+          body: `Your screen ad booking ${row.booking_number} is now active.`,
+          link: '/bookings',
+        });
+      }
+      return { ...row, booking_type: 'ad' };
+    };
+
+    let updated = null;
+    if (bookingType === 'podcast') {
+      updated = (await activatePodcast()) || (await activateAd());
+    } else if (bookingType === 'ad') {
+      updated = (await activateAd()) || (await activatePodcast());
+    } else {
+      updated = (await activatePodcast()) || (await activateAd());
+    }
+
+    if (!updated) {
+      res.status(404).json({ message: 'Booking not found' });
+      return;
+    }
+
+    res.json({
+      booking: updated,
+      message: 'Session started successfully',
+    });
+  } catch (err) {
+    console.error('updateAdminBookingStatus error:', err);
+    res.status(500).json({ message: 'Failed to start session' });
+  }
+};
+
 export const deleteAdminBooking : RequestHandler = async (req, res) => {
   if (!adminOnly(req, res)) return;
   try {

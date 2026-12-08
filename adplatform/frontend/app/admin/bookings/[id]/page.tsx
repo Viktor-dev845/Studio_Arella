@@ -162,6 +162,7 @@ export default function AdminBookingDetailsPage() {
 
   const [removeModalOpen, setRemoveModalOpen] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const [startingSession, setStartingSession] = useState(false);
 
   const fetchBookingDetails = useCallback(() => {
     if (!bookingId) return;
@@ -208,6 +209,38 @@ export default function AdminBookingDetailsPage() {
     }
   };
 
+  const handleKickStartSession = async () => {
+    if (!booking || startingSession) return;
+    setStartingSession(true);
+    try {
+      await api.put(`/admin/bookings/${booking.id}/status`, {
+        status: 'active',
+        type: booking.booking_type || 'ad',
+      });
+      setBooking((prev) =>
+        prev
+          ? {
+              ...prev,
+              status: prev.booking_type === 'podcast' ? 'confirmed' : 'active',
+            }
+          : prev
+      );
+      toast(
+        booking.booking_type === 'podcast'
+          ? 'Podcast session started successfully'
+          : 'Booking activated successfully',
+        'success'
+      );
+    } catch (err: any) {
+      toast(
+        err?.response?.data?.message || 'Failed to kick start session',
+        'error'
+      );
+    } finally {
+      setStartingSession(false);
+    }
+  };
+
   const clientTitle =
     booking?.user_business_name ||
     booking?.user_name ||
@@ -239,9 +272,12 @@ export default function AdminBookingDetailsPage() {
       })();
 
   const statusRaw = (booking?.status || '').toLowerCase().trim();
+  const isPendingStatus =
+    !statusRaw || statusRaw === 'pending' || statusRaw === 'pending_payment';
+
   let statusWord = 'Pending';
-  let statusColorClass = 'text-[#D4AF37]';
-  let statusTimeSuffix = endDisplayStr ? ` (Ends by ${endDisplayStr})` : '';
+  let statusColorClass = 'text-[#D2AB2B]';
+  let statusTimeSuffix = '';
 
   if (statusRaw === 'confirmed' || statusRaw === 'active' || statusRaw === 'in_progress') {
     statusWord = 'Active';
@@ -432,55 +468,71 @@ export default function AdminBookingDetailsPage() {
           {/* Two Side-by-Side Inner White Cards (452 × 373px each, 20px gap) */}
           <div className="mt-[33px] sm:ml-[7px] max-w-[924px] grid grid-cols-1 lg:grid-cols-2 gap-[20px]">
             {/* ── CARD 1: SESSION INFO ── */}
-            <div className="min-h-[373px] bg-white border border-[#D7D7D7] rounded-[8px] shadow-[1px_1px_2px_rgba(0,0,0,0.08)] px-[16px] pt-[18px] pb-6">
-              <h2 className="text-[17px] font-medium leading-[22px] tracking-[0.01em] text-[#D2AB2B]">
-                Session info
-              </h2>
+            <div className="min-h-[373px] bg-white border border-[#D7D7D7] rounded-[8px] shadow-[1px_1px_2px_rgba(0,0,0,0.08)] px-[16px] pt-[18px] pb-[28px] flex flex-col justify-between">
+              <div>
+                <h2 className="text-[17px] font-medium leading-[22px] tracking-[0.01em] text-[#D2AB2B]">
+                  Session info
+                </h2>
 
-              <div className="mt-[30px] space-y-[16px] text-[14px] font-normal leading-[18px] text-[#101828]">
-                {/* Schedule */}
-                <div className="flex flex-col sm:flex-row sm:items-start gap-1 sm:gap-3">
-                  <span className="w-[104px] shrink-0 text-[#101828]">
-                    Schedule
-                  </span>
-                  <span className="text-[#101828]">
-                    {scheduleDateStr}
-                    {startTimeStr ? `\u00A0\u00A0${startTimeStr}` : ''}
-                    {isRecurring ? `\u00A0\u00A0${recurringSuffixLabel}` : ''}
-                  </span>
-                </div>
+                <div className="mt-[30px] space-y-[16px] text-[14px] font-normal leading-[18px] text-[#101828]">
+                  {/* Schedule */}
+                  <div className="flex flex-col sm:flex-row sm:items-start gap-1 sm:gap-3">
+                    <span className="w-[104px] shrink-0 text-[#101828]">
+                      Schedule
+                    </span>
+                    <span className="text-[#101828]">
+                      {scheduleDateStr}
+                      {startTimeStr ? `\u00A0\u00A0${startTimeStr}` : ''}
+                      {isRecurring ? `\u00A0\u00A0${recurringSuffixLabel}` : ''}
+                    </span>
+                  </div>
 
-                {/* Billing (Podcast) / Budget (Advertiser) */}
-                <div className="flex flex-col sm:flex-row sm:items-start gap-1 sm:gap-3">
-                  <span className="w-[104px] shrink-0 text-[#101828]">
-                    {billingRowLabel}
-                  </span>
-                  <span className="text-[#101828]">
-                    NGN{billingAmount.toLocaleString()}
-                  </span>
-                </div>
+                  {/* Billing (Podcast) / Budget (Advertiser) */}
+                  <div className="flex flex-col sm:flex-row sm:items-start gap-1 sm:gap-3">
+                    <span className="w-[104px] shrink-0 text-[#101828]">
+                      {billingRowLabel}
+                    </span>
+                    <span className="text-[#101828]">
+                      NGN{billingAmount.toLocaleString()}
+                    </span>
+                  </div>
 
-                {/* Duration */}
-                <div className="flex flex-col sm:flex-row sm:items-start gap-1 sm:gap-3">
-                  <span className="w-[104px] shrink-0 text-[#101828]">
-                    Duration
-                  </span>
-                  <span className="text-[#101828]">
-                    {formatBookingDuration(booking)}
-                  </span>
-                </div>
+                  {/* Duration */}
+                  <div className="flex flex-col sm:flex-row sm:items-start gap-1 sm:gap-3">
+                    <span className="w-[104px] shrink-0 text-[#101828]">
+                      Duration
+                    </span>
+                    <span className="text-[#101828]">
+                      {formatBookingDuration(booking)}
+                    </span>
+                  </div>
 
-                {/* Status */}
-                <div className="flex flex-col sm:flex-row sm:items-start gap-1 sm:gap-3">
-                  <span className="w-[104px] shrink-0 text-[#101828]">
-                    Status
-                  </span>
-                  <span className="text-[#101828]">
-                    <span className={statusColorClass}>{statusWord}</span>
-                    {statusTimeSuffix}
-                  </span>
+                  {/* Status */}
+                  <div className="flex flex-col sm:flex-row sm:items-start gap-1 sm:gap-3">
+                    <span className="w-[104px] shrink-0 text-[#101828]">
+                      Status
+                    </span>
+                    <span className="text-[#101828]">
+                      <span className={statusColorClass}>{statusWord}</span>
+                      {statusTimeSuffix}
+                    </span>
+                  </div>
                 </div>
               </div>
+
+              {/* Kick start session CTA (Visible only when Pending, 242 × 41px, radius 16px) */}
+              {isPendingStatus && (
+                <div className="pt-8 flex justify-end sm:pr-[14px]">
+                  <button
+                    type="button"
+                    disabled={startingSession}
+                    onClick={handleKickStartSession}
+                    className="w-[242px] h-[41px] bg-white hover:bg-[#FEF9E7]/60 border border-[#D7D7D7] hover:border-[#D2AB2B] rounded-[16px] flex items-center justify-center text-[16px] font-normal leading-[21px] text-[#101828] transition-colors cursor-pointer active:scale-[0.99] disabled:opacity-60"
+                  >
+                    {startingSession ? 'Starting...' : 'Kick start session'}
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* ── CARD 2: DESCRIPTION ── */}
