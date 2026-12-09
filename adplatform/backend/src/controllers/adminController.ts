@@ -435,13 +435,17 @@ export const getAllTransactions : RequestHandler = async (req, res) => {
   if (!adminOnly(req, res)) return;
   try {
     const { page = 1, limit = 20 } = req.query;
-    const offset = (Number(page) - 1) * Number(limit);
+    const safeLimit = Math.min(Math.max(Number(limit) || 20, 1), 1000);
+    const offset = (Math.max(Number(page) || 1, 1) - 1) * safeLimit;
     const result = await pool.query(
-      `SELECT t.*, u.name as user_name, u.email as user_email
+      `SELECT t.*,
+              u.name as user_name,
+              u.business_name as user_business_name,
+              u.email as user_email
        FROM transactions t
        LEFT JOIN users u ON t.user_id = u.id
        ORDER BY t.created_at DESC LIMIT $1 OFFSET $2`,
-      [Number(limit), offset]
+      [safeLimit, offset]
     );
     const count = await pool.query('SELECT COUNT(*) FROM transactions');
     res.json({ transactions: result.rows, total: parseInt(count.rows[0].count) });
