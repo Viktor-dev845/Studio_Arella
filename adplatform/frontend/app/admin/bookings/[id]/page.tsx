@@ -228,12 +228,15 @@ export default function AdminBookingDetailsPage() {
       toast(
         booking.booking_type === 'podcast'
           ? 'Podcast session started successfully'
-          : 'Booking activated successfully',
+          : 'Advert campaign started successfully',
         'success'
       );
     } catch (err: any) {
       toast(
-        err?.response?.data?.message || 'Failed to kick start session',
+        err?.response?.data?.message ||
+          (booking.booking_type === 'podcast'
+            ? 'Failed to kick start session'
+            : 'Failed to kick start advert campaign'),
         'error'
       );
     } finally {
@@ -250,6 +253,9 @@ export default function AdminBookingDetailsPage() {
   const isPodcast = booking?.booking_type === 'podcast';
   const typeBadgeLabel = isPodcast ? 'Podcast' : 'Advertiser';
   const billingRowLabel = isPodcast ? 'Billing' : 'Budget';
+  const kickStartLabel = isPodcast
+    ? 'Kick start session'
+    : 'Kick start advert campaign';
   const billingAmount = isPodcast
     ? Number(booking?.total_cost || 0)
     : Number(booking?.total_cost || booking?.campaign_budget || 0);
@@ -520,7 +526,7 @@ export default function AdminBookingDetailsPage() {
                 </div>
               </div>
 
-              {/* Kick start session CTA (Visible only when Pending, 242 × 41px, radius 16px) */}
+              {/* Kick start session / advert campaign CTA (Visible only when Pending, 242 × 41px, radius 16px) */}
               {isPendingStatus && (
                 <div className="pt-8 flex justify-end sm:pr-[14px]">
                   <button
@@ -529,7 +535,7 @@ export default function AdminBookingDetailsPage() {
                     onClick={handleKickStartSession}
                     className="w-[242px] h-[41px] bg-white hover:bg-[#FEF9E7]/60 border border-[#D7D7D7] hover:border-[#D2AB2B] rounded-[16px] flex items-center justify-center text-[16px] font-normal leading-[21px] text-[#101828] transition-colors cursor-pointer active:scale-[0.99] disabled:opacity-60"
                   >
-                    {startingSession ? 'Starting...' : 'Kick start session'}
+                    {startingSession ? 'Starting...' : kickStartLabel}
                   </button>
                 </div>
               )}
