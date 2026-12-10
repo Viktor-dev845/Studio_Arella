@@ -16,6 +16,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  X,
 } from 'lucide-react';
 
 interface PlatformStats {
@@ -41,12 +42,11 @@ interface TransactionRecord {
 }
 
 const STATUS_FILTER_OPTIONS = [
-  { key: 'all', label: 'All statuses' },
   { key: 'credit', label: 'Credit' },
-  { key: 'pending', label: 'Pending' },
   { key: 'debit', label: 'Debit' },
   { key: 'refund', label: 'Refund' },
-];
+  { key: 'pending', label: 'Pending' },
+] as const;
 
 function formatSourceTitle(source?: string | null, description?: string | null): string {
   const s = (source || '').toLowerCase().trim();
@@ -84,10 +84,15 @@ function formatSourceSubtitle(t: TransactionRecord): string {
   return 'Platform transaction';
 }
 
-function normalizeTxnStatus(t: TransactionRecord): 'CREDIT' | 'PENDING' | 'DEBIT' {
+function normalizeTxnStatus(
+  t: TransactionRecord
+): 'CREDIT' | 'PENDING' | 'DEBIT' | 'REFUND' {
   const rawStatus = (t.status || '').toLowerCase().trim();
   const rawType = (t.type || '').toLowerCase().trim();
   if (rawStatus === 'pending' || rawType === 'pending') return 'PENDING';
+  if (rawType === 'refund' || rawStatus === 'refund' || rawStatus === 'refunded') {
+    return 'REFUND';
+  }
   if (rawType === 'debit') return 'DEBIT';
   return 'CREDIT';
 }
@@ -137,6 +142,7 @@ export default function AdminFinancesPage() {
   // Status filter dropdown ("Select status")
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [statusDropdownOpen, setStatusDropdownOpen] = useState(false);
+  const [hoveredStatusIdx, setHoveredStatusIdx] = useState<number | null>(null);
 
   // Sorting
   const [sortBy, setSortBy] = useState<
@@ -203,12 +209,11 @@ export default function AdminFinancesPage() {
         ref.includes(q) ||
         amt.includes(q);
 
-      const rawType = (t.type || '').toLowerCase().trim();
       const badge = normalizeTxnStatus(t);
       const matchesStatus =
         statusFilter === 'all' ||
-        (statusFilter === 'credit' && rawType === 'credit') ||
-        (statusFilter === 'refund' && rawType === 'refund') ||
+        (statusFilter === 'credit' && badge === 'CREDIT') ||
+        (statusFilter === 'refund' && badge === 'REFUND') ||
         (statusFilter === 'debit' && badge === 'DEBIT') ||
         (statusFilter === 'pending' && badge === 'PENDING');
 
@@ -315,6 +320,14 @@ export default function AdminFinancesPage() {
       ? 'Select status'
       : STATUS_FILTER_OPTIONS.find((o) => o.key === statusFilter)?.label ||
         'Select status';
+
+  const activeStatusIdx = STATUS_FILTER_OPTIONS.findIndex(
+    (o) => o.key === statusFilter
+  );
+  const indicatorIdx =
+    hoveredStatusIdx !== null ? hoveredStatusIdx : activeStatusIdx;
+  const scrollbarThumbTop =
+    indicatorIdx >= 0 ? [4, 19, 34, 49][indicatorIdx] ?? 9 : 9;
 
   const formattedPlatformRevenue = `₦${Number(
     stats?.revenue || 0
@@ -474,44 +487,95 @@ export default function AdminFinancesPage() {
               <span
                 className={`text-[16px] font-light leading-[24px] ${
                   statusFilter === 'all'
-                    ? 'text-[rgba(22,21,28,0.25)]'
+                    ? 'text-[rgba(22,21,28,0.2)]'
                     : 'text-[#16151C]'
                 }`}
               >
                 {selectedStatusLabel}
               </span>
-              <ChevronDown
-                size={18}
-                className={`text-[#DCDCDD] transition-transform ${
-                  statusDropdownOpen ? 'rotate-180' : ''
-                }`}
-              />
+              <span className="flex items-center gap-1.5">
+                {statusFilter !== 'all' && (
+                  <span
+                    role="button"
+                    tabIndex={0}
+                    title="Clear status filter"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setStatusFilter('all');
+                      setStatusDropdownOpen(false);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.stopPropagation();
+                        setStatusFilter('all');
+                        setStatusDropdownOpen(false);
+                      }
+                    }}
+                    className="p-0.5 rounded-full text-[#A2A1A8] hover:text-[#16151C] hover:bg-black/5 transition-colors"
+                  >
+                    <X size={14} />
+                  </span>
+                )}
+                <ChevronDown
+                  size={18}
+                  className={`text-[#DCDCDD] transition-transform ${
+                    statusDropdownOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </span>
             </button>
 
             {statusDropdownOpen && (
               <>
                 <div
                   className="fixed inset-0 z-20"
-                  onClick={() => setStatusDropdownOpen(false)}
+                  onClick={() => {
+                    setStatusDropdownOpen(false);
+                    setHoveredStatusIdx(null);
+                  }}
                 />
-                <div className="absolute left-0 right-0 mt-1.5 bg-white border border-[#E5E7EB] rounded-[10px] shadow-lg py-1.5 z-30">
-                  {STATUS_FILTER_OPTIONS.map((opt) => (
-                    <button
-                      key={opt.key}
-                      type="button"
-                      onClick={() => {
-                        setStatusFilter(opt.key);
-                        setStatusDropdownOpen(false);
-                      }}
-                      className={`w-full px-4 py-2 text-left text-sm transition-colors cursor-pointer ${
-                        statusFilter === opt.key
-                          ? 'bg-[#FEF9E7] text-[#101828] font-medium'
-                          : 'text-[#16151C] hover:bg-slate-50'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
+                {/* Open Dropdown Card (Figma Frame 2121459599: 200 × 154px, right-aligned beneath trigger) */}
+                <div
+                  onMouseLeave={() => setHoveredStatusIdx(null)}
+                  className="absolute right-0 sm:right-[3px] top-[51px] w-[200px] min-h-[154px] bg-white rounded-[10px] shadow-[-4.75px_30px_30px_rgba(184,184,184,0.25)] pt-[23px] pr-[14px] pb-[15px] pl-[13px] z-30 flex items-start justify-between"
+                >
+                  <div className="flex flex-col items-start gap-[14px] w-[134px]">
+                    {STATUS_FILTER_OPTIONS.map((opt, idx) => {
+                      const isSelected = statusFilter === opt.key;
+                      return (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onMouseEnter={() => setHoveredStatusIdx(idx)}
+                          onClick={() => {
+                            setStatusFilter((prev) =>
+                              prev === opt.key ? 'all' : opt.key
+                            );
+                            setStatusDropdownOpen(false);
+                            setHoveredStatusIdx(null);
+                          }}
+                          className={`w-full text-left text-[15px] leading-[18px] transition-colors cursor-pointer ${
+                            isSelected
+                              ? 'font-medium text-[#D4AF37]'
+                              : 'font-normal text-[#000000] hover:text-[#D4AF37]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Signature Gold Vertical Scrollbar Track & Thumb (Figma Frame 13: 2 × 63px + Rectangle 7: 2 × 14px) */}
+                  <div
+                    aria-hidden="true"
+                    className="relative w-[2px] h-[63px] rounded-[10px] bg-[rgba(212,175,55,0.09)] shrink-0"
+                  >
+                    <span
+                      className="absolute left-0 w-[2px] h-[14px] rounded-[20px] bg-[#D4AF37] transition-all duration-150"
+                      style={{ top: `${scrollbarThumbTop}px` }}
+                    />
+                  </div>
                 </div>
               </>
             )}
