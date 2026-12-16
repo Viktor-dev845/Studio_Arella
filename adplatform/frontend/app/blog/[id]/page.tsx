@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import BlogPostClient, { BlogPost } from './BlogPostClient';
+import { formatHeadline } from '@/lib/blogFormat';
 import pool from '@/lib/db';
 
 type Props = {
@@ -128,7 +129,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     };
   }
 
-  const title = post.title;
+  const title = formatHeadline(post.title) || post.title;
   const description = cleanExcerpt(post.excerpt, post.content);
   const imageUrl = toAbsoluteUrl(post.imageUrl);
   const postUrl = `https://studioarella.com/blog/${id}`;
@@ -180,6 +181,7 @@ export default async function BlogPostPage({ params }: Props) {
     ? {
         id: post.id,
         title: post.title,
+        excerpt: post.excerpt || null,
         content: post.content || '',
         category: post.category || null,
         authorName: post.authorName || null,

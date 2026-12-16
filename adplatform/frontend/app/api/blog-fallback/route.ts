@@ -14,8 +14,8 @@ export async function GET() {
         (SELECT COUNT(*) FROM blog_post_likes l WHERE l.post_id = p.id) AS table_likes_count
        FROM blog_posts p
        WHERE p.status = 'published'
-       ORDER BY p.published_at DESC
-       LIMIT 20`
+       ORDER BY p.published_at DESC NULLS LAST, p.created_at DESC
+       LIMIT 60`
     );
     
     const posts = result.rows.map(row => ({

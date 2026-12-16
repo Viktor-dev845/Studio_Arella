@@ -1,32 +1,97 @@
 'use client';
 
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
+import {
+  ArrowRight,
+  Clock,
+  Eye,
+  Heart,
+  Mic,
+  Newspaper,
+  Search,
+  Sparkles,
+  Tv,
+  X,
+} from 'lucide-react';
 import PublicBlogLayout from '@/components/layout/PublicBlogLayout';
 import { PageTransition } from '@/components/ui/Animations';
+import {
+  ALL_FILTER_CATEGORIES,
+  formatCompactCount,
+  formatEditorialDate,
+  formatHeadline,
+  getReadingMinutes,
+} from '@/lib/blogFormat';
 import api from '@/lib/api';
 
 interface BlogPost {
   id: string;
   title: string;
   excerpt: string | null;
+  content?: string | null;
   category: string | null;
   authorName: string | null;
   imageUrl: string | null;
   publishedAt: string;
+  readingTimeMinutes?: number | null;
   likesCount: number;
+  viewsCount?: number;
   commentsCount: number;
 }
 
-function formatCount(n: number) {
-  if (n >= 1000) return `${(n / 1000).toFixed(n % 1000 === 0 ? 0 : 1)}k`;
-  return String(n);
+function getCleanSummary(excerpt?: string | null, content?: string | null): string {
+  if (excerpt && excerpt.trim()) return excerpt.trim();
+  if (!content) return '';
+  const stripped = content
+    .replace(/^##\s+.*$/gm, '')
+    .replace(/!\[.*?\]\(.*?\)/g, '')
+    .replace(/[#*`_~]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return stripped.length > 210 ? `${stripped.slice(0, 207)}...` : stripped;
+}
+
+function BlogSkeleton() {
+  return (
+    <div className="w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 py-10 animate-pulse">
+      <div className="h-12 bg-black/[0.05] rounded-xl mb-8" />
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 mb-14">
+        <div className="lg:col-span-7 bg-white rounded-2xl border border-black/[0.06] overflow-hidden">
+          <div className="w-full aspect-[16/9] bg-black/[0.06]" />
+          <div className="p-8 space-y-4">
+            <div className="h-4 w-28 bg-black/[0.06] rounded" />
+            <div className="h-9 w-11/12 bg-black/[0.08] rounded" />
+            <div className="h-9 w-3/4 bg-black/[0.08] rounded" />
+            <div className="h-4 w-full bg-black/[0.05] rounded" />
+          </div>
+        </div>
+        <div className="lg:col-span-5 bg-white rounded-2xl border border-black/[0.06] p-6 space-y-5">
+          {[1, 2, 3, 4].map((n) => (
+            <div key={n} className="flex gap-4 items-center">
+              <div className="flex-1 space-y-2">
+                <div className="h-3 w-20 bg-black/[0.06] rounded" />
+                <div className="h-5 w-full bg-black/[0.08] rounded" />
+              </div>
+              <div className="w-24 h-16 bg-black/[0.06] rounded-lg shrink-0" />
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export default function BlogPage() {
   return (
-    <Suspense fallback={<PublicBlogLayout><div className="flex items-center justify-center min-h-screen"><div className="animate-pulse text-gray-400 text-lg">Loading...</div></div></PublicBlogLayout>}>
+    <Suspense
+      fallback={
+        <PublicBlogLayout>
+          <BlogSkeleton />
+        </PublicBlogLayout>
+      }
+    >
       <BlogPageInner />
     </Suspense>
   );
@@ -35,200 +100,529 @@ export default function BlogPage() {
 function BlogPageInner() {
   const [posts, setPosts] = useState<BlogPost[]>([]);
   const [loading, setLoading] = useState(true);
+  const [searchQuery, setSearchQuery] = useState('');
   const searchParams = useSearchParams();
-  const categoryFilter = searchParams.get('category');
+  const router = useRouter();
+  const categoryFilter = (searchParams.get('category') || '').trim().toUpperCase();
 
-useEffect(() => {
-    // Use internal DB route first (always fresh), fall back to Render backend
+  useEffect(() => {
     fetch('/api/blog-fallback')
-      .then(res => res.json())
-      .then(data => {
+      .then((res) => res.json())
+      .then((data) => {
         if (data.posts?.length) {
           setPosts(data.posts);
         } else {
-          return api.get('/blog/posts?limit=20').then(res => setPosts(res.data?.posts || []));
+          return api.get('/blog/posts?limit=60').then((res) => setPosts(res.data?.posts || []));
         }
       })
       .catch(() => {
-        api.get('/blog/posts?limit=20')
-          .then(res => setPosts(res.data?.posts || []))
+        api
+          .get('/blog/posts?limit=60')
+          .then((res) => setPosts(res.data?.posts || []))
           .catch(() => setPosts([]));
       })
       .finally(() => setLoading(false));
   }, []);
 
-  const filteredPosts = categoryFilter 
-    ? posts.filter(p => p.category?.toUpperCase() === categoryFilter.toUpperCase()) 
-    : posts;
-  const [featured, ...rest] = filteredPosts;
+  const handleCategorySelect = (value: string) => {
+    if (!value) {
+      router.push('/blog');
+    } else {
+      router.push(`/blog?category=${encodeURIComponent(value)}`);
+    }
+  };
 
-return (
+  const filteredPosts = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return posts.filter((p) => {
+      const matchesCat =
+        !categoryFilter || (p.category || '').trim().toUpperCase() === categoryFilter;
+      if (!matchesCat) return false;
+      if (!q) return true;
+      return (
+        p.title?.toLowerCase().includes(q) ||
+        p.excerpt?.toLowerCase().includes(q) ||
+        p.category?.toLowerCase().includes(q) ||
+        p.authorName?.toLowerCase().includes(q)
+      );
+    });
+  }, [posts, categoryFilter, searchQuery]);
+
+  const latestHeadlinePost = posts[0];
+  const [featured, ...rest] = filteredPosts;
+  const topDispatches = rest.slice(0, 4);
+  const gridStories = rest.slice(4);
+
+  return (
     <PublicBlogLayout>
       <PageTransition>
-        <div className="relative flex flex-col items-center w-full min-h-screen pb-[100px] overflow-hidden">
-          
-          {/* Dynamic Blurred Background with Frosted Glass Overlay */}
-          <div className="absolute inset-0 z-0 overflow-hidden bg-[#F8F9FA]">
-            {featured?.imageUrl && (
-              <div 
-                className="absolute inset-0 bg-cover bg-center scale-110 opacity-60"
-                style={{ backgroundImage: `url('${featured.imageUrl}')`, filter: 'blur(80px)' }}
-              />
-            )}
-            <div className="absolute inset-0 bg-white/70 backdrop-blur-2xl" />
+        <div className="w-full min-h-screen bg-[#FAF9F6] pb-20">
+          {/* Breaking / Latest Dispatch Sub-Bar & Search */}
+          <div className="w-full bg-white border-b border-black/[0.07]">
+            <div className="w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3">
+              {/* Latest Dispatch Ticker */}
+              <div className="flex items-center gap-3 min-w-0 flex-1">
+                <span className="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#0A0A0A] text-[#D4AF37] text-[10.5px] font-bold uppercase tracking-[0.14em]">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#D4AF37]" />
+                  Latest
+                </span>
+                {latestHeadlinePost ? (
+                  <Link
+                    href={`/blog/${latestHeadlinePost.id}`}
+                    className="text-[13.5px] font-medium text-[#1F2937] hover:text-[#9A7B1C] truncate transition-colors"
+                  >
+                    {formatHeadline(latestHeadlinePost.title)}
+                  </Link>
+                ) : (
+                  <span className="text-[13px] text-gray-500">
+                    Studio Arella Newsroom &amp; Editorial Dispatches
+                  </span>
+                )}
+              </div>
+
+              {/* Instant Search Input */}
+              <div className="relative w-full md:w-[300px] lg:w-[340px] shrink-0">
+                <Search
+                  size={15}
+                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none"
+                />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search headlines, topics..."
+                  className="w-full pl-9 pr-8 py-2 rounded-lg bg-[#FAF9F6] border border-black/10 text-[13px] text-[#111111] placeholder:text-gray-400 focus:bg-white focus:border-[#D4AF37] outline-none transition-all"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label="Clear search"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 cursor-pointer"
+                  >
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
 
-          {/* Main Content Container */}
-          <div className="relative z-10 w-full w-full max-w-[1800px] mx-auto px-4 lg:px-10 mt-10">
-            
+          {/* Main Editorial Container */}
+          <div className="w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 pt-7">
+            {/* Section Header + Category Filter Pills */}
+            <div className="flex flex-col gap-4 pb-7 mb-8 border-b border-black/[0.08]">
+              <div className="flex flex-wrap items-end justify-between gap-4">
+                <div>
+                  <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#9A7B1C] mb-1">
+                    {categoryFilter ? `${categoryFilter} DESK` : 'THE FRONT PAGE'}
+                  </p>
+                  <h1
+                    className="text-[26px] sm:text-[32px] font-extrabold tracking-[-0.025em] text-[#0A0A0A] leading-tight"
+                    style={{ fontFamily: "'Inter Tight', 'DM Sans', sans-serif" }}
+                  >
+                    {categoryFilter
+                      ? `${categoryFilter.charAt(0) + categoryFilter.slice(1).toLowerCase()} Coverage`
+                      : 'Top Stories & Editorial'}
+                  </h1>
+                </div>
+
+                {!loading && (
+                  <span className="text-[12.5px] font-medium text-gray-500">
+                    Showing <strong className="text-[#0A0A0A]">{filteredPosts.length}</strong>{' '}
+                    {filteredPosts.length === 1 ? 'dispatch' : 'dispatches'}
+                  </span>
+                )}
+              </div>
+
+              {/* Scrollable Filter Pills */}
+              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pt-1">
+                {ALL_FILTER_CATEGORIES.map((cat) => {
+                  const isActive = categoryFilter === cat.value;
+                  return (
+                    <button
+                      key={cat.label}
+                      type="button"
+                      onClick={() => handleCategorySelect(cat.value)}
+                      className={`shrink-0 px-3.5 py-1.5 rounded-full text-[12px] font-semibold transition-all cursor-pointer ${
+                        isActive
+                          ? 'bg-[#0A0A0A] text-[#D4AF37] shadow-sm'
+                          : 'bg-white text-gray-600 border border-black/[0.08] hover:border-black/25 hover:text-[#0A0A0A]'
+                      }`}
+                    >
+                      {cat.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             {loading ? (
-              <p className="text-center text-gray-500 py-10">Loading...</p>
-            ) : posts.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-20 opacity-50">
-                 <h2 className="text-2xl font-bold mb-2 text-black">Stay Tuned!</h2>
-                 <p className="text-gray-500">We are currently preparing some amazing content. Check back soon.</p>
+              <BlogSkeleton />
+            ) : filteredPosts.length === 0 ? (
+              /* Clean Empty Filter / Search State */
+              <div className="bg-white rounded-2xl border border-black/[0.08] p-12 sm:p-16 text-center max-w-xl mx-auto my-8 shadow-sm">
+                <div className="w-12 h-12 rounded-full bg-[#D4AF37]/15 text-[#9A7B1C] flex items-center justify-center mx-auto mb-4">
+                  <Newspaper size={22} />
+                </div>
+                <h2
+                  className="text-xl font-bold text-[#0A0A0A] mb-2"
+                  style={{ fontFamily: "'Inter Tight', 'DM Sans', sans-serif" }}
+                >
+                  No stories match this view yet
+                </h2>
+                <p className="text-gray-500 text-[14.5px] leading-relaxed mb-6">
+                  {searchQuery
+                    ? `We couldn't find any articles matching "${searchQuery}". Try another keyword or reset your filters.`
+                    : `There are currently no published dispatches under ${categoryFilter || 'this section'}.`}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    router.push('/blog');
+                  }}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#0A0A0A] text-[#D4AF37] text-[13px] font-bold hover:bg-[#1c1c1c] transition-colors cursor-pointer"
+                >
+                  View All Stories
+                  <ArrowRight size={14} />
+                </button>
               </div>
             ) : (
               <>
-                {/* Category Badges Styling Component */}
-                <style dangerouslySetInnerHTML={{__html: `
-                  .category-badge {
-                    background-color: #0A0A0A;
-                    color: #FFFFFF;
-                    font-size: 11px;
-                    font-weight: 700;
-                    letter-spacing: 1px;
-                    text-transform: uppercase;
-                    padding: 6px 12px;
-                    display: inline-block;
-                  }
-                  .hover-scale {
-                    transition: transform 0.4s cubic-bezier(0.4, 0, 0.2, 1);
-                  }
-                  .group:hover .hover-scale {
-                    transform: scale(1.05);
-                  }
-                `}} />
-
-                {/* Bento Box Hero Section */}
+                {/* ABOVE THE FOLD: Uncropped Lead Story + Numbered Top Dispatches */}
                 {featured && (
-                  <div className="flex flex-col xl:flex-row gap-8 mb-16 w-full">
-                    
-                    {/* HUGE LEFT CARD - Breaking News */}
-                    <Link href={`/blog/${featured.id}`} className="group relative w-full xl:w-[70%] h-[500px] lg:h-[75vh] min-h-[600px] max-h-[850px] overflow-hidden bg-black flex-shrink-0 cursor-pointer shadow-2xl rounded-sm">
-                      <img 
-                        src={featured.imageUrl || ""} 
-                        alt={featured.title}
-                        className="absolute inset-0 w-full h-full object-cover opacity-80 hover-scale"
-                      />
-                      {/* Gradient Overlay for text readability */}
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/40 to-transparent" />
-                      
-                      {/* Content */}
-                      <div className="absolute bottom-0 left-0 p-8 lg:p-14 w-full max-w-[1000px]">
-                        <div className="category-badge mb-5 bg-[#FF3B30]">{featured.category || 'BREAKING NEWS'}</div>
-                        <h2 className="text-white font-bold text-[36px] lg:text-[56px] leading-[1.1] mb-5 drop-shadow-md" style={{ fontFamily: 'var(--font-dm-sans), DM Sans, sans-serif' }}>
-                          {featured.title}
-                        </h2>
-                        <p className="text-gray-200 text-[18px] lg:text-[22px] line-clamp-2 mb-8 max-w-[800px]">
-                          {featured.excerpt}
-                        </p>
-                        
-                        <div className="flex items-center gap-4 text-gray-300 text-base font-semibold tracking-wide mt-2">
-                          <div className="flex items-center gap-3">
-                            <div className="w-10 h-10 rounded-full bg-black overflow-hidden border-2 border-gray-500 shadow-md flex items-center justify-center p-1.5">
-                               <img src="/logo-white.png" alt="Author" className="w-full h-full object-contain opacity-90" />
-                            </div>
-                            <span>{featured.authorName || 'Studio Arella'}</span>
+                  <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start mb-16">
+                    {/* LEFT (7 cols): Lead Story Feature Card — Image Cleanly Framed Above Text */}
+                    <Link
+                      href={`/blog/${featured.id}`}
+                      className="lg:col-span-7 group bg-white rounded-2xl border border-black/[0.08] overflow-hidden shadow-[0_6px_28px_rgba(0,0,0,0.04)] hover:shadow-[0_14px_40px_rgba(0,0,0,0.08)] transition-all duration-300 flex flex-col"
+                    >
+                      {/* Uncropped 16:9 Editorial Photograph (Zero Text Covering Faces) */}
+                      <div className="relative w-full aspect-[16/9] bg-[#111111] overflow-hidden">
+                        {featured.imageUrl ? (
+                          <img
+                            src={featured.imageUrl}
+                            alt={formatHeadline(featured.title)}
+                            className="w-full h-full object-cover object-top group-hover:scale-[1.025] transition-transform duration-500 ease-out"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center bg-[#141414] text-white/30">
+                            <Newspaper size={42} />
                           </div>
-                          <span className="text-gray-500">•</span>
-                          <span>{featured.publishedAt ? new Date(featured.publishedAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }) : ''}</span>
+                        )}
+
+                        <div className="absolute top-4 left-4 inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#0A0A0A]/85 backdrop-blur-md border border-white/15">
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#D4AF37]" />
+                          <span className="text-[10.5px] font-bold uppercase tracking-[0.14em] text-white">
+                            Lead Story
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Editorial Headline, Deck & Byline */}
+                      <div className="p-6 sm:p-8 lg:p-9 flex flex-col gap-4">
+                        <div className="flex flex-wrap items-center gap-2.5 text-[12px]">
+                          <span className="px-2.5 py-0.5 rounded bg-[#D4AF37]/15 text-[#8A6914] font-bold uppercase tracking-[0.1em] text-[11px]">
+                            {featured.category || 'News'}
+                          </span>
+                          <span className="text-gray-300">&bull;</span>
+                          <span className="inline-flex items-center gap-1 text-gray-500 font-medium">
+                            <Clock size={13} />
+                            {getReadingMinutes(featured.readingTimeMinutes, featured.content)} min read
+                          </span>
+                          {featured.publishedAt && (
+                            <>
+                              <span className="text-gray-300">&bull;</span>
+                              <span className="text-gray-500 font-medium">
+                                {formatEditorialDate(featured.publishedAt, 'long')}
+                              </span>
+                            </>
+                          )}
+                        </div>
+
+                        <h2
+                          className="text-[24px] sm:text-[32px] lg:text-[36px] font-extrabold text-[#0A0A0A] leading-[1.18] tracking-[-0.025em] group-hover:text-[#9A7B1C] transition-colors"
+                          style={{ fontFamily: "'Inter Tight', 'DM Sans', sans-serif" }}
+                        >
+                          {formatHeadline(featured.title)}
+                        </h2>
+
+                        {getCleanSummary(featured.excerpt, featured.content) && (
+                          <p className="text-[#4B5563] text-[15.5px] sm:text-[16.5px] leading-[1.65] line-clamp-3">
+                            {getCleanSummary(featured.excerpt, featured.content)}
+                          </p>
+                        )}
+
+                        <div className="pt-4 mt-1 border-t border-black/[0.06] flex flex-wrap items-center justify-between gap-4">
+                          <div className="flex items-center gap-3">
+                            <div className="w-8 h-8 rounded-full bg-[#0A0A0A] flex items-center justify-center p-1.5 shrink-0">
+                              <img
+                                src="/logo-white.png"
+                                alt="Studio Arella"
+                                className="w-full h-full object-contain"
+                              />
+                            </div>
+                            <span className="text-[13px] font-semibold text-[#111111]">
+                              {featured.authorName || 'Studio Arella News'}
+                            </span>
+                          </div>
+
+                          <div className="flex items-center gap-4 text-[12.5px] text-gray-500 font-medium">
+                            {typeof featured.viewsCount === 'number' && (
+                              <span className="inline-flex items-center gap-1">
+                                <Eye size={14} className="text-gray-400" />
+                                {formatCompactCount(featured.viewsCount)}
+                              </span>
+                            )}
+                            <span className="inline-flex items-center gap-1">
+                              <Heart size={14} className="text-gray-400" />
+                              {formatCompactCount(featured.likesCount)}
+                            </span>
+                            <span className="inline-flex items-center gap-1 text-[#0A0A0A] font-bold group-hover:text-[#9A7B1C] transition-colors">
+                              Read Story
+                              <ArrowRight
+                                size={14}
+                                className="group-hover:translate-x-0.5 transition-transform"
+                              />
+                            </span>
+                          </div>
                         </div>
                       </div>
                     </Link>
 
-                    {/* RIGHT COLUMN - Popular Now Grid */}
-                    <div className="w-full xl:w-[30%] flex flex-col gap-6 h-auto xl:h-[75vh] xl:min-h-[600px] xl:max-h-[850px]">
-                      <div className="flex items-center justify-between mb-2">
-                        <h3 className="text-2xl font-bold border-b-4 border-black pb-2 inline-block">Popular Now</h3>
-                      </div>
-                      
-                      <div className="flex flex-col gap-6 overflow-y-auto pr-2 pb-4" style={{ flex: 1 }}>
-                        {rest.slice(0, 4).map((post) => (
-                          <Link key={post.id} href={`/blog/${post.id}`} className="group flex gap-5 items-center bg-white/40 p-3 rounded-sm hover:bg-white/90 hover:-translate-y-1 hover:shadow-xl transition-all duration-300 shadow-sm backdrop-blur-md">
-                            <div className="relative w-[140px] lg:w-[180px] h-[110px] lg:h-[135px] flex-shrink-0 overflow-hidden bg-gray-200 shadow-inner">
-                              <img 
-                                src={post.imageUrl || ""} 
-                                alt={post.title}
-                                className="absolute inset-0 w-full h-full object-cover hover-scale"
+                    {/* RIGHT (5 cols): Numbered Top Dispatches + Billboard Ad Card */}
+                    <div className="lg:col-span-5 flex flex-col gap-6">
+                      {topDispatches.length > 0 && (
+                        <div className="bg-white rounded-2xl border border-black/[0.08] p-6 shadow-[0_6px_28px_rgba(0,0,0,0.03)]">
+                          <div className="flex items-center justify-between pb-4 mb-2 border-b border-black/[0.08]">
+                            <div className="flex items-center gap-2.5">
+                              <span className="w-2 h-2 rounded-full bg-[#D4AF37]" />
+                              <h3
+                                className="text-[15px] font-extrabold uppercase tracking-[0.1em] text-[#0A0A0A]"
+                                style={{ fontFamily: "'Inter Tight', 'DM Sans', sans-serif" }}
+                              >
+                                Top Dispatches
+                              </h3>
+                            </div>
+                            <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">
+                              Most Read
+                            </span>
+                          </div>
+
+                          <div className="divide-y divide-black/[0.07]">
+                            {topDispatches.map((post, idx) => (
+                              <Link
+                                key={post.id}
+                                href={`/blog/${post.id}`}
+                                className="group py-4 first:pt-2 last:pb-1 flex items-start justify-between gap-4"
+                              >
+                                <div className="flex items-start gap-3.5 min-w-0 flex-1">
+                                  <span
+                                    className="text-[13px] font-extrabold text-[#D4AF37] pt-0.5 shrink-0 tabular-nums"
+                                    style={{ fontFamily: "'Inter Tight', sans-serif" }}
+                                  >
+                                    {String(idx + 1).padStart(2, '0')}
+                                  </span>
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex items-center gap-2 text-[10.5px] font-bold uppercase tracking-[0.1em] text-[#8A6914] mb-1">
+                                      <span>{post.category || 'News'}</span>
+                                      <span className="text-gray-300">&bull;</span>
+                                      <span className="text-gray-400 font-medium normal-case tracking-normal">
+                                        {getReadingMinutes(post.readingTimeMinutes, post.content)}m read
+                                      </span>
+                                    </div>
+                                    <h4
+                                      className="text-[15.5px] font-bold text-[#111111] leading-[1.35] group-hover:text-[#9A7B1C] transition-colors line-clamp-2 mb-1.5"
+                                      style={{ fontFamily: "'Inter Tight', 'DM Sans', sans-serif" }}
+                                    >
+                                      {formatHeadline(post.title)}
+                                    </h4>
+                                    <span className="text-[11.5px] text-gray-400 font-medium">
+                                      {formatEditorialDate(post.publishedAt)}
+                                    </span>
+                                  </div>
+                                </div>
+
+                                {post.imageUrl && (
+                                  <div className="w-[96px] h-[70px] sm:w-[108px] sm:h-[76px] rounded-xl overflow-hidden bg-gray-100 shrink-0 border border-black/[0.05]">
+                                    <img
+                                      src={post.imageUrl}
+                                      alt={formatHeadline(post.title)}
+                                      className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-300"
+                                    />
+                                  </div>
+                                )}
+                              </Link>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Compact Luxury Billboard CTA Card */}
+                      <Link
+                        href="/book-ad"
+                        className="group relative overflow-hidden rounded-2xl bg-[#0A0A0A] border border-[#D4AF37]/30 p-6 text-white shadow-lg hover:border-[#D4AF37]/70 transition-all"
+                      >
+                        <div className="absolute -top-12 -right-12 w-40 h-40 rounded-full bg-[#D4AF37]/15 blur-2xl pointer-events-none" />
+                        <div className="relative z-10 flex flex-col gap-3">
+                          <div className="inline-flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-[0.16em] text-[#D4AF37]">
+                            <Sparkles size={12} />
+                            <span>Studio Arella Screens</span>
+                          </div>
+                          <h4
+                            className="text-[19px] font-extrabold text-white leading-snug"
+                            style={{ fontFamily: "'Inter Tight', 'DM Sans', sans-serif" }}
+                          >
+                            Put Your Brand on Umuahia&apos;s Premier LED Billboard
+                          </h4>
+                          <p className="text-white/65 text-[13.5px] leading-relaxed">
+                            Upload your creative, pick your time slot at Bems Junction, and go live from ₦1,000/min.
+                          </p>
+                          <div className="pt-1">
+                            <span className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#D4AF37] group-hover:bg-[#e3be42] text-[#0A0A0A] text-[12.5px] font-bold transition-colors">
+                              Book Ad Slot
+                              <ArrowRight
+                                size={14}
+                                className="group-hover:translate-x-0.5 transition-transform"
                               />
-                              {post.category && (
-                                <div className="absolute top-0 left-0 bg-black text-white text-[10px] font-bold px-2 py-1 uppercase tracking-wider">
-                                  {post.category}
+                            </span>
+                          </div>
+                        </div>
+                      </Link>
+                    </div>
+                  </section>
+                )}
+
+                {/* BELOW THE FOLD: More Coverage & Editor's Grid */}
+                {gridStories.length > 0 && (
+                  <section className="pt-4">
+                    <div className="flex items-center justify-between pb-4 mb-8 border-b border-black/[0.08]">
+                      <div className="flex items-center gap-3">
+                        <span className="w-1.5 h-6 rounded-full bg-[#D4AF37]" />
+                        <h3
+                          className="text-[22px] sm:text-[26px] font-extrabold tracking-[-0.02em] text-[#0A0A0A]"
+                          style={{ fontFamily: "'Inter Tight', 'DM Sans', sans-serif" }}
+                        >
+                          More Stories &amp; Analysis
+                        </h3>
+                      </div>
+                      <span className="text-[12px] font-semibold uppercase tracking-[0.12em] text-gray-400 hidden sm:inline">
+                        Studio Arella Archive
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
+                      {gridStories.map((post) => {
+                        const summary = getCleanSummary(post.excerpt, post.content);
+                        return (
+                          <Link
+                            key={post.id}
+                            href={`/blog/${post.id}`}
+                            className="group bg-white rounded-2xl border border-black/[0.08] overflow-hidden flex flex-col shadow-[0_4px_20px_rgba(0,0,0,0.025)] hover:shadow-[0_12px_32px_rgba(0,0,0,0.07)] hover:-translate-y-0.5 transition-all duration-300"
+                          >
+                            {/* Clean 16:10 Image Container */}
+                            <div className="relative w-full aspect-[16/10] bg-[#141414] overflow-hidden">
+                              {post.imageUrl ? (
+                                <img
+                                  src={post.imageUrl}
+                                  alt={formatHeadline(post.title)}
+                                  className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500 ease-out"
+                                />
+                              ) : (
+                                <div className="w-full h-full flex items-center justify-center text-white/30">
+                                  <Newspaper size={32} />
                                 </div>
                               )}
                             </div>
-                            
-                            <div className="flex flex-col justify-center pr-2">
-                              <h4 className="font-bold text-[16px] lg:text-[19px] leading-snug mb-3 group-hover:text-[#D4AF37] transition-colors line-clamp-3">
-                                {post.title}
-                              </h4>
-                              <div className="text-gray-600 text-[12px] lg:text-[13px] font-bold tracking-wide uppercase">
-                                {post.publishedAt ? new Date(post.publishedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : ''}
+
+                            {/* Card Body */}
+                            <div className="p-5 sm:p-6 flex-1 flex flex-col justify-between gap-4">
+                              <div className="flex flex-col gap-2.5">
+                                <div className="flex items-center justify-between gap-2 text-[11px]">
+                                  <span className="px-2.5 py-0.5 rounded bg-[#FAF4E1] text-[#8A6914] font-bold uppercase tracking-[0.09em]">
+                                    {post.category || 'News'}
+                                  </span>
+                                  <span className="text-gray-400 font-medium">
+                                    {getReadingMinutes(post.readingTimeMinutes, post.content)} min read
+                                  </span>
+                                </div>
+
+                                <h4
+                                  className="text-[18.5px] sm:text-[19.5px] font-bold text-[#0A0A0A] leading-[1.3] tracking-[-0.015em] group-hover:text-[#9A7B1C] transition-colors line-clamp-3"
+                                  style={{ fontFamily: "'Inter Tight', 'DM Sans', sans-serif" }}
+                                >
+                                  {formatHeadline(post.title)}
+                                </h4>
+
+                                {summary && (
+                                  <p className="text-[#52525B] text-[14px] leading-[1.6] line-clamp-2">
+                                    {summary}
+                                  </p>
+                                )}
+                              </div>
+
+                              {/* Card Footer */}
+                              <div className="pt-3.5 border-t border-black/[0.06] flex items-center justify-between text-[12px] text-gray-500">
+                                <span className="font-medium truncate">
+                                  {formatEditorialDate(post.publishedAt)}
+                                </span>
+                                <div className="flex items-center gap-3 shrink-0">
+                                  {typeof post.viewsCount === 'number' && (
+                                    <span className="inline-flex items-center gap-1">
+                                      <Eye size={13} className="text-gray-400" />
+                                      {formatCompactCount(post.viewsCount)}
+                                    </span>
+                                  )}
+                                  <span className="inline-flex items-center gap-1">
+                                    <Heart size={13} className="text-gray-400" />
+                                    {formatCompactCount(post.likesCount)}
+                                  </span>
+                                </div>
                               </div>
                             </div>
                           </Link>
-                        ))}
-                      </div>
-                      
-                      {/* Advertising CTA */}
-                      <Link href="/book-ad" className="group flex flex-col items-center justify-center bg-gradient-to-br from-[#1A1A1A] to-[#0A0A0A] p-6 rounded-sm hover:-translate-y-1 hover:shadow-2xl transition-all duration-300 shadow-lg border border-[#D4AF37]/20 relative overflow-hidden mt-2 shrink-0">
-                        <div className="absolute top-0 right-0 w-32 h-32 bg-[#D4AF37]/10 rounded-full blur-2xl transform translate-x-1/2 -translate-y-1/2" />
-                        <h4 className="text-[#D4AF37] font-bold text-[19px] mb-2 text-center z-10 uppercase tracking-widest drop-shadow-md">Grow Your Business</h4>
-                        <p className="text-gray-300 text-[14px] text-center mb-5 z-10 leading-relaxed max-w-[250px]">Advertise on Umuahia's premier digital screen. Book a slot instantly.</p>
-                        <span className="bg-[#D4AF37] text-black text-[13px] font-bold px-5 py-2.5 rounded-sm z-10 group-hover:bg-white transition-colors shadow-md">Book Ad Slot &rarr;</span>
+                        );
+                      })}
+                    </div>
+                  </section>
+                )}
+
+                {/* Bottom Studio Arella Media Network Strip */}
+                <section className="mt-16 rounded-2xl bg-[#0A0A0A] border border-white/10 p-7 sm:p-10 text-white relative overflow-hidden">
+                  <div className="absolute -bottom-20 right-10 w-64 h-64 rounded-full bg-[#D4AF37]/10 blur-3xl pointer-events-none" />
+                  <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+                    <div className="max-w-2xl">
+                      <span className="inline-block text-[10.5px] font-bold uppercase tracking-[0.18em] text-[#D4AF37] mb-2">
+                        Studio Arella Media Network
+                      </span>
+                      <h3
+                        className="text-[22px] sm:text-[28px] font-extrabold text-white leading-tight mb-2"
+                        style={{ fontFamily: "'Inter Tight', 'DM Sans', sans-serif" }}
+                      >
+                        Amplify Your Message Across Digital Billboards &amp; Podcasts
+                      </h3>
+                      <p className="text-white/65 text-[14.5px] leading-relaxed">
+                        Reach thousands of daily commuters in Umuahia or produce broadcast-grade episodes in the Studio Arella Podcast Suite.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3 shrink-0">
+                      <Link
+                        href="/book-ad"
+                        className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#D4AF37] hover:bg-[#e3be42] text-[#0A0A0A] text-[13.5px] font-bold transition-colors"
+                      >
+                        <Tv size={16} />
+                        Book LED Billboard
+                      </Link>
+                      <Link
+                        href="/podcast/book"
+                        className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-white/[0.07] hover:bg-white/[0.12] border border-white/15 text-white text-[13.5px] font-semibold transition-colors"
+                      >
+                        <Mic size={16} />
+                        Book Podcast Studio
                       </Link>
                     </div>
-
                   </div>
-
-                )}
-
-                {/* EDITOR CHOICE (Masonry or standard grid) */}
-                {rest.length > 4 && (
-                  <div className="mt-20">
-                    <h3 className="text-3xl font-bold border-b-4 border-black pb-3 mb-10 inline-block">Editor's Choice</h3>
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-8 lg:gap-12">
-                      {rest.slice(4).map((post) => (
-                        <Link key={post.id} href={`/blog/${post.id}`} className="group flex flex-col gap-5 bg-white/40 p-4 rounded-sm hover:bg-white/90 hover:-translate-y-1 hover:shadow-xl transition-all duration-300 shadow-sm backdrop-blur-md">
-                          <div className="relative w-full aspect-[4/3] overflow-hidden bg-gray-200 shadow-md">
-                            <img 
-                              src={post.imageUrl || ""} 
-                              alt={post.title}
-                              className="absolute inset-0 w-full h-full object-cover hover-scale"
-                            />
-                            {post.category && (
-                              <div className="absolute bottom-4 left-4 category-badge shadow-lg">
-                                {post.category}
-                              </div>
-                            )}
-                          </div>
-                          <div className="flex flex-col items-start gap-3 mt-2">
-                            <h4 className="font-bold text-[22px] leading-snug group-hover:text-[#D4AF37] transition-colors line-clamp-2">
-                              {post.title}
-                            </h4>
-                            <p className="text-gray-600 text-[16px] line-clamp-2 leading-relaxed">
-                              {post.excerpt}
-                            </p>
-                            <div className="text-gray-500 text-[13px] mt-2 font-bold uppercase tracking-widest">
-                              {post.publishedAt ? new Date(post.publishedAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }) : ''}
-                            </div>
-                          </div>
-                        </Link>
-                      ))}
-                    </div>
-                  </div>
-                )}
+                </section>
               </>
             )}
           </div>

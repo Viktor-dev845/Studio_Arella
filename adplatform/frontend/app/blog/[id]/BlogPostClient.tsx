@@ -1,18 +1,38 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { Heart, Eye, Send, ChevronDown, Share2 } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  Clock,
+  Eye,
+  Heart,
+  Link2,
+  List,
+  Newspaper,
+  Send,
+  Share2,
+  Sparkles,
+} from 'lucide-react';
 import PublicBlogLayout from '@/components/layout/PublicBlogLayout';
 import { PageTransition } from '@/components/ui/Animations';
 import { useToast } from '@/components/ui/ToastProvider';
 import { useAuthStore } from '@/store/authStore';
+import {
+  formatCompactCount,
+  formatEditorialDate,
+  formatHeadline,
+  getReadingMinutes,
+} from '@/lib/blogFormat';
 import api from '@/lib/api';
 
 export interface BlogPost {
   id: string;
   title: string;
+  excerpt?: string | null;
   content: string;
   category: string | null;
   authorName: string | null;
@@ -25,19 +45,49 @@ export interface BlogPost {
   liked?: boolean;
 }
 
-type Block = { type: 'h2' | 'p' | 'img'; text: string; src?: string; alt?: string };
+interface RelatedPostSummary {
+  id: string;
+  title: string;
+  excerpt?: string | null;
+  content?: string | null;
+  category: string | null;
+  authorName: string | null;
+  imageUrl: string | null;
+  publishedAt: string;
+  readingTimeMinutes?: number | null;
+}
+
+type Block = {
+  type: 'h2' | 'p' | 'img';
+  text: string;
+  src?: string;
+  alt?: string;
+  headingIndex?: number;
+};
 
 function parseContent(content: string): Block[] {
   const lines = content.split('\n');
   const blocks: Block[] = [];
   let buf: string[] = [];
-  const flush = () => { if (buf.length) { blocks.push({ type: 'p', text: buf.join(' ') }); buf = []; } };
+  let h2Counter = 0;
+
+  const flush = () => {
+    if (buf.length) {
+      blocks.push({ type: 'p', text: buf.join(' ') });
+      buf = [];
+    }
+  };
+
   for (const raw of lines) {
     const line = raw.trim();
     const imgMatch = line.match(/^!\[(.*?)\]\((.*?)\)$/);
     if (line.startsWith('## ')) {
       flush();
-      blocks.push({ type: 'h2', text: line.slice(3).trim() });
+      blocks.push({
+        type: 'h2',
+        text: line.slice(3).trim(),
+        headingIndex: h2Counter++,
+      });
     } else if (imgMatch) {
       flush();
       blocks.push({ type: 'img', text: '', alt: imgMatch[1], src: imgMatch[2] });
@@ -51,30 +101,24 @@ function parseContent(content: string): Block[] {
   return blocks;
 }
 
-function formatCount(n: number) {
-  if (n >= 1000) return `${(n / 1000).toFixed(n % 1000 === 0 ? 0 : 1)}k`;
-  return String(n);
-}
-
-const FALLBACK_CONTENT = `## Introduction
-Artificial intelligence (AI) has emerged as a transformative force in the healthcare industry, reshaping patient care, diagnostics, and research. In this blog post, we explore the profound impact of AI in healthcare, from revolutionizing diagnostic accuracy to enhancing patient outcomes.
-
-## Artificial Intelligence (AI)
-Artificial intelligence (AI) has permeated virtually every aspect of our lives, and healthcare is no exception. The integration of AI in healthcare is ushering in a new era of medical practice, where machines complement the capabilities of healthcare professionals, ultimately improving patient outcomes and the efficiency of the healthcare system. In this blog post, we will delve into the diverse applications of AI in healthcare, from diagnostic imaging to personalized treatment plans, and address the ethical considerations surrounding this revolutionary technology.`;
+const FALLBACK_CONTENT = `## Overview
+Digital out-of-home media and trusted journalism are transforming how brands and communities connect across Nigeria. Explore the latest insights, policy coverage, and market intelligence from the Studio Arella newsroom.`;
 
 const FALLBACK_POST: BlogPost = {
   id: 'fallback',
   title: 'The Rise of Digital Billboards & High-Impact Media',
+  excerpt:
+    'How modern digital screens and trusted regional journalism are reshaping audience engagement across Nigeria.',
   content: FALLBACK_CONTENT,
-  category: 'Advertising & Media',
-  authorName: 'Studio Arella Insights',
+  category: 'BUSINESS',
+  authorName: 'Studio Arella Editorial',
   imageUrl: '/billboard.jpg',
   publishedAt: '2025-10-15T00:00:00.000Z',
-  readingTimeMinutes: 6,
-  likesCount: 24500,
-  viewsCount: 50000,
-  commentsCount: 206,
-  liked: true
+  readingTimeMinutes: 4,
+  likesCount: 120,
+  viewsCount: 1450,
+  commentsCount: 18,
+  liked: false,
 };
 
 export default function BlogPostClient({
@@ -89,43 +133,107 @@ export default function BlogPostClient({
   const { user } = useAuthStore();
   const [post, setPost] = useState<BlogPost | null>(initialPost || null);
   const [loading, setLoading] = useState(!initialPost);
-  const [expanded, setExpanded] = useState(false);
   const [liking, setLiking] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [readProgress, setReadProgress] = useState(0);
+  const [activeHeadingIdx, setActiveHeadingIdx] = useState(0);
+  const [relatedPosts, setRelatedPosts] = useState<RelatedPostSummary[]>([]);
+  const articleRef = useRef<HTMLElement | null>(null);
   const viewRecordedForId = useRef<string | null>(null);
 
   const postId = initialId || String(params.id || '');
 
+  // Fetch post & atomically record view
   useEffect(() => {
     if (!postId) return;
 
     const alreadyCountedInMount = viewRecordedForId.current === postId;
     viewRecordedForId.current = postId;
 
-    const localLiked = typeof window !== 'undefined' && localStorage.getItem(`blog_liked_${postId}`) === '1';
+    const localLiked =
+      typeof window !== 'undefined' && localStorage.getItem(`blog_liked_${postId}`) === '1';
 
-    // Fetch from internal DB route (which atomically increments views_count on initial load)
     fetch(`/api/blog-fallback/${postId}${alreadyCountedInMount ? '?noView=1' : ''}`)
-      .then(res => {
+      .then((res) => {
         if (!res.ok) throw new Error('Not found in internal DB');
         return res.json();
       })
-      .then(data => {
+      .then((data) => {
         setPost({ ...data, liked: Boolean(data.liked || localLiked) });
         setLoading(false);
       })
       .catch(() => {
-        // Fallback to Render API (which also increments views_count)
-        api.get(`/blog/posts/${postId}`)
+        api
+          .get(`/blog/posts/${postId}`)
           .then((res) => {
-             if (res.data) setPost({ ...res.data, liked: Boolean(res.data.liked || localLiked) });
-             else setPost(FALLBACK_POST);
+            if (res.data) setPost({ ...res.data, liked: Boolean(res.data.liked || localLiked) });
+            else setPost(FALLBACK_POST);
           })
           .catch(() => {
-             setPost(FALLBACK_POST);
+            setPost(FALLBACK_POST);
           })
           .finally(() => setLoading(false));
       });
   }, [postId]);
+
+  // Fetch related / latest stories for the bottom section
+  useEffect(() => {
+    fetch('/api/blog-fallback')
+      .then((res) => (res.ok ? res.json() : { posts: [] }))
+      .then((data) => {
+        if (Array.isArray(data.posts)) {
+          setRelatedPosts(data.posts);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  // Reading progress bar & active TOC tracker
+  useEffect(() => {
+    const handleScroll = () => {
+      const el = articleRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const viewportH = window.innerHeight;
+      const totalScrollable = Math.max(1, el.offsetHeight - viewportH * 0.55);
+      const scrolled = Math.min(Math.max(0, -rect.top + 120), totalScrollable);
+      setReadProgress(Math.min(100, Math.round((scrolled / totalScrollable) * 100)));
+
+      // Active heading highlight
+      const headings = el.querySelectorAll<HTMLElement>('[data-toc-idx]');
+      let currentIdx = 0;
+      headings.forEach((h) => {
+        const top = h.getBoundingClientRect().top;
+        if (top <= 150) {
+          currentIdx = Number(h.dataset.tocIdx || 0);
+        }
+      });
+      setActiveHeadingIdx(currentIdx);
+    };
+
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    handleScroll();
+    return () => window.removeEventListener('scroll', handleScroll);
+  }, [post?.id, loading]);
+
+  const recordShareMetric = () => {
+    if (!post) return;
+    setPost((prev) => (prev ? { ...prev, commentsCount: (prev.commentsCount || 0) + 1 } : prev));
+    fetch(`/api/blog-fallback/${post.id}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'share' }),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data && typeof data.commentsCount === 'number') {
+          setPost((prev) => (prev ? { ...prev, commentsCount: data.commentsCount } : prev));
+        }
+      })
+      .catch(() => {
+        api.post(`/blog/posts/${post.id}/share`).catch(() => {});
+      });
+  };
 
   const toggleLike = async () => {
     if (!post || liking) return;
@@ -146,292 +254,652 @@ export default function BlogPostClient({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: nextLiked ? 'like' : 'unlike',
-          userId: (user as any)?.id
+          userId: (user as any)?.id,
         }),
       });
       if (res.ok) {
         const updated = await res.json();
-        setPost((prev) => prev ? { ...prev, liked: nextLiked, likesCount: updated.likesCount } : prev);
+        setPost((prev) =>
+          prev ? { ...prev, liked: nextLiked, likesCount: updated.likesCount } : prev
+        );
       } else {
         if (wasLiked) await api.delete(`/blog/posts/${post.id}/like`);
         else await api.post(`/blog/posts/${post.id}/like`);
       }
     } catch {
-      setPost((p) => (p ? { ...p, liked: wasLiked, likesCount: Math.max(0, p.likesCount + (wasLiked ? 1 : -1)) } : p));
+      setPost((p) =>
+        p
+          ? { ...p, liked: wasLiked, likesCount: Math.max(0, p.likesCount + (wasLiked ? 1 : -1)) }
+          : p
+      );
       toast('Could not update your like. Please try again.', 'error');
     } finally {
       setLiking(false);
     }
   };
 
-  const handleShare = async () => {
+  const handleCopyLink = async () => {
+    const shareUrl = typeof window !== 'undefined' ? window.location.href : '';
+    if (!shareUrl) return;
+    recordShareMetric();
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      await navigator.clipboard.writeText(shareUrl);
+      setCopied(true);
+      toast('Article link copied to clipboard!', 'success');
+      setTimeout(() => setCopied(false), 2200);
+    }
+  };
+
+  const handleNativeShare = async () => {
     if (!post) return;
     const shareUrl = typeof window !== 'undefined' ? window.location.href : '';
-
-    // Optimistically increment the share/send counter and persist to DB
-    setPost((prev) => prev ? { ...prev, commentsCount: (prev.commentsCount || 0) + 1 } : prev);
-    fetch(`/api/blog-fallback/${post.id}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'share' }),
-    })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data && typeof data.commentsCount === 'number') {
-          setPost((prev) => (prev ? { ...prev, commentsCount: data.commentsCount } : prev));
-        }
-      })
-      .catch(() => {
-        api.post(`/blog/posts/${post.id}/share`).catch(() => {});
-      });
+    const cleanTitle = formatHeadline(post.title) || 'Studio Arella News';
+    recordShareMetric();
 
     if (typeof navigator !== 'undefined' && navigator.share) {
       try {
         await navigator.share({
-          title: post.title || 'Studio Arella News',
-          text: (post as any).excerpt || post.title || 'Read this article on Studio Arella',
+          title: cleanTitle,
+          text: post.excerpt || cleanTitle,
           url: shareUrl,
         });
         return;
       } catch {
-        // Fallback to clipboard copy if user cancels native share sheet
+        // User cancelled share sheet
       }
     }
     if (shareUrl && typeof navigator !== 'undefined' && navigator.clipboard) {
       await navigator.clipboard.writeText(shareUrl);
+      setCopied(true);
       toast('Article link copied to clipboard!', 'success');
+      setTimeout(() => setCopied(false), 2200);
     }
   };
+
+  const handleSocialWindow = (platform: 'whatsapp' | 'x') => {
+    if (!post || typeof window === 'undefined') return;
+    const shareUrl = window.location.href;
+    const cleanTitle = formatHeadline(post.title);
+    recordShareMetric();
+
+    const targetUrl =
+      platform === 'whatsapp'
+        ? `https://api.whatsapp.com/send?text=${encodeURIComponent(`${cleanTitle} — ${shareUrl}`)}`
+        : `https://twitter.com/intent/tweet?text=${encodeURIComponent(cleanTitle)}&url=${encodeURIComponent(shareUrl)}`;
+
+    window.open(targetUrl, '_blank', 'noopener,noreferrer');
+  };
+
+  const scrollToHeading = (idx: number) => {
+    const el = document.getElementById(`article-section-${idx}`);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      setActiveHeadingIdx(idx);
+    }
+  };
+
+  const currentPost = post || FALLBACK_POST;
+  const blocks = useMemo(
+    () => parseContent(currentPost.content || FALLBACK_CONTENT),
+    [currentPost.content]
+  );
+  const toc = useMemo(
+    () =>
+      blocks
+        .filter((b) => b.type === 'h2')
+        .map((b) => ({ text: b.text, index: b.headingIndex ?? 0 })),
+    [blocks]
+  );
+
+  // Avoid showing excerpt standfirst if it simply duplicates the opening sentence of paragraph 1
+  const standfirst = useMemo(() => {
+    const ex = (currentPost.excerpt || '').trim();
+    if (!ex) return '';
+    const firstP = blocks.find((b) => b.type === 'p')?.text.trim() || '';
+    const normalizedEx = ex.replace(/\.\.\.$/, '').trim().toLowerCase();
+    if (normalizedEx.length > 30 && firstP.toLowerCase().startsWith(normalizedEx.slice(0, 65))) {
+      return '';
+    }
+    return ex;
+  }, [currentPost.excerpt, blocks]);
+
+  // Pick 3 related stories (prioritize same category, exclude current post)
+  const curatedRelated = useMemo(() => {
+    const others = relatedPosts.filter((p) => p.id !== currentPost.id);
+    const currentCat = (currentPost.category || '').toUpperCase();
+    const sameCategory = others.filter((p) => (p.category || '').toUpperCase() === currentCat);
+    const differentCategory = others.filter(
+      (p) => (p.category || '').toUpperCase() !== currentCat
+    );
+    return [...sameCategory, ...differentCategory].slice(0, 3);
+  }, [relatedPosts, currentPost.id, currentPost.category]);
 
   if (loading) {
     return (
       <PublicBlogLayout>
         <PageTransition>
-          <div className="flex justify-center items-center h-screen bg-[#FFFFFF] rounded-[24px]">
-            <p className="text-[rgba(0,0,0,0.4)] font-normal text-[16px]" style={{ fontFamily: 'var(--font-dm-sans), DM Sans, sans-serif' }}>Loading...</p>
+          <div className="w-full max-w-[1140px] mx-auto px-4 sm:px-6 lg:px-8 py-12 animate-pulse">
+            <div className="h-4 w-36 bg-black/[0.06] rounded mb-6" />
+            <div className="h-11 w-11/12 bg-black/[0.08] rounded mb-3" />
+            <div className="h-11 w-3/4 bg-black/[0.08] rounded mb-8" />
+            <div className="w-full aspect-[16/9] bg-black/[0.07] rounded-2xl mb-10" />
+            <div className="space-y-4 max-w-[700px]">
+              <div className="h-4 w-full bg-black/[0.06] rounded" />
+              <div className="h-4 w-11/12 bg-black/[0.06] rounded" />
+              <div className="h-4 w-4/5 bg-black/[0.06] rounded" />
+            </div>
           </div>
         </PageTransition>
       </PublicBlogLayout>
     );
   }
 
-  const currentPost = post || FALLBACK_POST;
-  const blocks = parseContent(currentPost.content || FALLBACK_CONTENT);
-  const toc = blocks.filter((b) => b.type === 'h2').map((b) => b.text);
+  const displayHeadline = formatHeadline(currentPost.title);
+  const readingMins = getReadingMinutes(currentPost.readingTimeMinutes, currentPost.content);
+  let firstParagraphRendered = false;
 
   return (
     <PublicBlogLayout>
+      {/* Top Champagne-Gold Reading Progress Bar */}
+      <div className="fixed top-0 left-0 right-0 z-[70] h-[3px] bg-transparent pointer-events-none">
+        <div
+          className="h-full bg-[#D4AF37] transition-[width] duration-150 ease-out shadow-[0_0_8px_rgba(212,175,55,0.6)]"
+          style={{ width: `${readProgress}%` }}
+        />
+      </div>
+
       <PageTransition>
-        <div className="flex flex-col items-start w-full min-h-screen bg-[#FFFFFF] rounded-[24px]">
-          
-          {/* Hero Image */}
-          <div 
-            className="relative w-full min-h-[460px] md:min-h-[520px] flex items-end justify-center pb-[35px] shrink-0" 
-            style={{ 
-              backgroundImage: `linear-gradient(180deg, rgba(20, 20, 20, 0) 0%, rgba(20, 20, 20, 0.08) 45%, rgba(20, 20, 20, 0.85) 82%, #141414 100%), url('${currentPost.imageUrl || FALLBACK_POST.imageUrl}')`, 
-              backgroundSize: 'cover', 
-              backgroundPosition: 'center 10%' 
-            }}
-          >
-            <h1 
-              className="w-full max-w-[908px] px-[20px] text-center text-[#FFFFFF] font-semibold text-[30px] md:text-[42px] leading-[135%] tracking-[-0.03em] drop-shadow-[0_3px_16px_rgba(0,0,0,0.85)] z-10" 
-              style={{ fontFamily: 'var(--font-dm-sans), DM Sans, sans-serif' }}
-            >
-              {currentPost.title}
-            </h1>
-          </div>
+        <article ref={articleRef} className="w-full bg-[#FAF9F6] pb-20">
+          {/* Editorial Article Header — Placed Cleanly ABOVE the Hero Photo */}
+          <div className="w-full bg-white border-b border-black/[0.07]">
+            <div className="w-full max-w-[1140px] mx-auto px-4 sm:px-6 lg:px-8 pt-7 pb-8 sm:pt-10 sm:pb-10">
+              {/* Breadcrumb & Category Meta */}
+              <div className="flex flex-wrap items-center gap-3 mb-5 text-[12px]">
+                <Link
+                  href="/blog"
+                  className="inline-flex items-center gap-1.5 text-gray-500 hover:text-[#0A0A0A] font-semibold transition-colors"
+                >
+                  <ArrowLeft size={14} />
+                  <span>All News</span>
+                </Link>
+                <span className="text-gray-300">/</span>
+                <Link
+                  href={
+                    currentPost.category
+                      ? `/blog?category=${encodeURIComponent(currentPost.category.toUpperCase())}`
+                      : '/blog'
+                  }
+                  className="px-2.5 py-0.5 rounded bg-[#D4AF37]/15 text-[#8A6914] hover:bg-[#D4AF37]/25 font-bold uppercase tracking-[0.11em] text-[11px] transition-colors"
+                >
+                  {currentPost.category || 'News'}
+                </Link>
+                <span className="text-gray-300">&bull;</span>
+                <span className="inline-flex items-center gap-1 text-gray-500 font-medium">
+                  <Clock size={13} />
+                  {readingMins} min read
+                </span>
+              </div>
 
-          {/* 2-Column Section */}
-          <div className="flex flex-col lg:flex-row items-start w-full max-w-[1228px] mx-auto">
-            
-            {/* Left Column (Article Text) */}
-            <div className="flex flex-col flex-1 py-[40px] px-[20px] lg:py-[60px] lg:px-[40px] w-full relative">
-               <div className={`flex flex-col relative w-full ${!expanded ? 'max-h-[600px] overflow-hidden' : ''}`}>
-                 {blocks.map((b, i) => {
-                     if (b.type === 'h2') {
-                       return (
-                         <h2 
-                           key={i} 
-                           className="text-[#000000] font-medium text-[20px] leading-[150%] tracking-[-0.03em] mt-[40px] mb-[16px]" 
-                           style={{ fontFamily: 'var(--font-dm-sans), DM Sans, sans-serif' }}
-                         >
-                           {b.text}
-                         </h2>
-                       );
-                     } else if (b.type === 'img') {
-                       return (
-                         <img 
-                           key={i} 
-                           src={b.src} 
-                           alt={b.alt} 
-                           className="w-full rounded-lg my-8 object-cover shadow-sm border border-gray-100"
-                           style={{ maxHeight: '500px' }}
-                         />
-                       );
-                     } else {
-                       return (
-                         <p 
-                           key={i} 
-                           className="text-gray-700 font-normal text-[17px] leading-[170%] tracking-[-0.02em] mb-[20px]" 
-                           style={{ fontFamily: 'var(--font-dm-sans), DM Sans, sans-serif' }}
-                         >
-                           {b.text}
-                         </p>
-                       );
-                     }
-                   })}
-                 
-                 {/* Fade Out Overlay */}
-                 {!expanded && (
-                   <div className="absolute bottom-0 left-0 right-0 h-[180px] flex items-end justify-center pb-[20px]" style={{ background: 'linear-gradient(180deg, rgba(255,255,255,0) 0%, #FFFFFF 100%)' }}>
-                     <button 
-                       onClick={() => setExpanded(true)}
-                       className="flex flex-row justify-center items-center px-[20px] py-[12px] gap-[8px] bg-[#1A1A1A] rounded-[100px] hover:bg-[#262626] transition-colors cursor-pointer"
-                     >
-                       <span className="text-[#FFFFFF] font-normal text-[14px] leading-[150%] tracking-[-0.03em]" style={{ fontFamily: 'var(--font-kumbh-sans), Kumbh Sans, sans-serif' }}>Read Full Blog</span>
-                       <ChevronDown size={16} color="#FFFFFF" />
-                     </button>
-                   </div>
-                 )}
-               </div>
+              {/* Authoritative Title-Case Headline */}
+              <h1
+                className="max-w-[960px] text-[28px] sm:text-[38px] lg:text-[44px] font-extrabold text-[#0A0A0A] leading-[1.15] tracking-[-0.025em] mb-4"
+                style={{ fontFamily: "'Inter Tight', 'DM Sans', sans-serif" }}
+              >
+                {displayHeadline}
+              </h1>
 
-               {/* Contextual Platform CTA Banner at the bottom of the article */}
-               <div className="mt-12 p-6 sm:p-8 rounded-2xl bg-gradient-to-br from-[#141414] to-[#0A0A0A] border border-[#D4AF37]/30 text-white shadow-xl relative overflow-hidden">
-                 <div className="absolute top-0 right-0 w-48 h-48 bg-[#D4AF37]/10 rounded-full blur-3xl pointer-events-none" />
-                 <span className="inline-block text-[11px] font-bold uppercase tracking-widest text-[#D4AF37] bg-[#D4AF37]/10 px-3 py-1 rounded-full mb-3">
-                   Studio Arella Platform
-                 </span>
-                 <h3 className="text-xl sm:text-2xl font-bold text-white mb-2" style={{ fontFamily: 'var(--font-dm-sans), DM Sans, sans-serif' }}>
-                   Advertise on Digital Billboards or Earn as a Creator
-                 </h3>
-                 <p className="text-gray-300 text-sm sm:text-base leading-relaxed mb-6 max-w-2xl">
-                   Studio Arella connects brands with high-impact digital billboard screens and top creators across Nigeria. Launch an ad campaign in minutes or join our creator network to monetize your audience.
-                 </p>
-                 <div className="flex flex-wrap items-center gap-3">
-                   {!user && (
-                     <Link
-                       href="/auth/register"
-                       className="px-6 py-3 rounded-lg bg-[#D4AF37] text-[#121212] font-bold text-sm hover:bg-white transition-colors"
-                     >
-                       Create Free Account &rarr;
-                     </Link>
-                   )}
-                   <Link
-                     href="/book-ad"
-                     className="px-6 py-3 rounded-lg bg-[#262626] text-white font-semibold text-sm border border-gray-700 hover:border-[#D4AF37] transition-colors"
-                   >
-                     Book Ad Slot
-                   </Link>
-                   <button
-                     onClick={handleShare}
-                     className="px-4 py-3 rounded-lg bg-transparent text-gray-300 font-semibold text-sm border border-gray-800 hover:text-white hover:border-gray-600 transition-colors inline-flex items-center gap-2 cursor-pointer"
-                   >
-                     <Share2 size={15} />
-                     Share Story
-                   </button>
-                 </div>
-               </div>
-            </div>
+              {/* Standfirst / Deck */}
+              {standfirst && (
+                <p className="max-w-[840px] text-[16.5px] sm:text-[18.5px] text-[#4B5563] leading-[1.6] mb-6 font-normal">
+                  {standfirst}
+                </p>
+              )}
 
-            {/* Right Column (Sidebar) */}
-            <div className="flex flex-col w-full lg:w-[400px] shrink-0 lg:border-l lg:border-[rgba(38,38,38,0.2)]">
-               
-               {/* 3 Metrics Row: Likes, Views, Shares */}
-               <div className="flex flex-row items-center justify-between py-[40px] px-[20px] lg:px-[40px] gap-[14px] lg:border-t lg:border-b lg:border-[rgba(38,38,38,0.2)] lg:border-t-transparent border-b border-[rgba(38,38,38,0.2)] w-full">
-                  <button 
-                     onClick={toggleLike}
-                     disabled={liking}
-                     title="Like this article"
-                     className="flex flex-row justify-center items-center px-[14px] py-[8px] gap-[4px] min-w-[92px] h-[42px] bg-[#141414] border border-[#262626] rounded-[100px] hover:bg-[#1f1f1f] transition-colors disabled:opacity-50 cursor-pointer"
-                  >
-                     <Heart size={16} fill={currentPost.liked ? '#D4AF37' : 'none'} color="#D4AF37" />
-                     <span className="text-[#98989A] font-normal text-[14px] leading-[150%] tracking-[-0.03em]" style={{ fontFamily: 'var(--font-kumbh-sans), Kumbh Sans, sans-serif' }}>
-                       {formatCount(currentPost.likesCount)}
-                     </span>
-                  </button>
-                  
-                  <div 
-                     title="Total article views"
-                     className="flex flex-row justify-center items-center px-[14px] py-[8px] gap-[4px] min-w-[81px] h-[42px] bg-[#141414] border border-[#262626] rounded-[100px]"
-                  >
-                     <Eye size={16} color="#98989A" />
-                     <span className="text-[#98989A] font-normal text-[14px] leading-[150%] tracking-[-0.03em]" style={{ fontFamily: 'var(--font-kumbh-sans), Kumbh Sans, sans-serif' }}>
-                       {formatCount(currentPost.viewsCount)}
-                     </span>
+              {/* Byline + Quick Social Share Bar */}
+              <div className="pt-5 border-t border-black/[0.07] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                {/* Author & Date */}
+                <div className="flex items-center gap-3.5">
+                  <div className="w-10 h-10 rounded-full bg-[#0A0A0A] flex items-center justify-center p-2 shrink-0 shadow-sm">
+                    <img
+                      src="/logo-white.png"
+                      alt="Studio Arella"
+                      className="w-full h-full object-contain"
+                    />
                   </div>
-                  
-                  <button 
-                     onClick={handleShare}
-                     title="Share this article"
-                     className="flex flex-row justify-center items-center px-[14px] py-[8px] gap-[4px] min-w-[82px] h-[42px] bg-[#141414] border border-[#262626] rounded-[100px] hover:bg-[#1f1f1f] transition-colors cursor-pointer"
-                  >
-                     <Send size={16} color="#98989A" />
-                     <span className="text-[#98989A] font-normal text-[14px] leading-[150%] tracking-[-0.03em]" style={{ fontFamily: 'var(--font-kumbh-sans), Kumbh Sans, sans-serif' }}>
-                       {formatCount(currentPost.commentsCount)}
-                     </span>
-                  </button>
-               </div>
-
-               {/* Details & TOC */}
-               <div className="flex flex-col items-start p-[40px_20px] lg:p-[40px] gap-[40px] w-full">
-                  {/* Metadata Grid */}
-                  <div className="flex flex-col gap-[20px] w-full max-w-[430px]">
-                    <div className="flex flex-row items-start gap-[20px] w-full h-auto lg:h-[54px]">
-                       <div className="flex flex-col flex-1 gap-[6px] h-full">
-                          <span className="text-[rgba(0,0,0,0.4)] font-normal text-[16px] leading-[24px] tracking-[-0.03em]" style={{ fontFamily: 'var(--font-dm-sans), DM Sans, sans-serif' }}>Publication Date</span>
-                          <span className="text-[#000000] font-medium text-[16px] leading-[24px] tracking-[-0.03em]" style={{ fontFamily: 'var(--font-dm-sans), DM Sans, sans-serif' }}>
-                            {new Date(currentPost.publishedAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}
-                          </span>
-                       </div>
-                       <div className="flex flex-col flex-1 gap-[6px] h-full">
-                          <span className="text-[rgba(0,0,0,0.4)] font-normal text-[16px] leading-[24px] tracking-[-0.03em]" style={{ fontFamily: 'var(--font-dm-sans), DM Sans, sans-serif' }}>Category</span>
-                          <span className="text-[#000000] font-medium text-[16px] leading-[24px] tracking-[-0.03em]" style={{ fontFamily: 'var(--font-dm-sans), DM Sans, sans-serif' }}>
-                            {currentPost.category || 'News'}
-                          </span>
-                       </div>
-                    </div>
-                    <div className="flex flex-row items-start gap-[20px] w-full h-auto lg:h-[54px]">
-                       <div className="flex flex-col flex-1 gap-[6px] h-full">
-                          <span className="text-[rgba(0,0,0,0.4)] font-normal text-[16px] leading-[24px] tracking-[-0.03em]" style={{ fontFamily: 'var(--font-dm-sans), DM Sans, sans-serif' }}>Reading Time</span>
-                          <span className="text-[#000000] font-medium text-[16px] leading-[24px] tracking-[-0.03em]" style={{ fontFamily: 'var(--font-dm-sans), DM Sans, sans-serif' }}>
-                            {currentPost.readingTimeMinutes || 5} Min
-                          </span>
-                       </div>
-                       <div className="flex flex-col flex-1 gap-[6px] h-full">
-                          <span className="text-[rgba(0,0,0,0.4)] font-normal text-[16px] leading-[24px] tracking-[-0.03em]" style={{ fontFamily: 'var(--font-dm-sans), DM Sans, sans-serif' }}>Author Name</span>
-                          <span className="text-[#000000] font-medium text-[16px] leading-[24px] tracking-[-0.03em]" style={{ fontFamily: 'var(--font-dm-sans), DM Sans, sans-serif' }}>
-                            {currentPost.authorName || 'Studio Arella'}
-                          </span>
-                       </div>
+                  <div className="flex flex-col">
+                    <span className="text-[14px] font-bold text-[#0A0A0A] leading-snug">
+                      {currentPost.authorName || 'Studio Arella News'}
+                    </span>
+                    <div className="flex items-center gap-2 text-[12.5px] text-gray-500">
+                      <span>{formatEditorialDate(currentPost.publishedAt, 'long')}</span>
+                      <span>&bull;</span>
+                      <span className="inline-flex items-center gap-1">
+                        <Eye size={13} className="text-gray-400" />
+                        {formatCompactCount(currentPost.viewsCount)} views
+                      </span>
                     </div>
                   </div>
+                </div>
 
-                  {/* Table of Contents */}
-                  <div className="flex flex-col items-start gap-[16px] w-full">
-                     <span className="text-[rgba(0,0,0,0.4)] font-normal text-[16px] leading-[24px] tracking-[-0.03em]" style={{ fontFamily: 'var(--font-dm-sans), DM Sans, sans-serif' }}>Table of Contents</span>
-                     <div className="flex flex-col p-[20px] gap-[16px] w-full bg-[#141414] border border-[#262626] rounded-[16px]">
-                        {toc.length > 0 ? (
-                          toc.map((heading, i) => (
-                            <div key={i} className="flex flex-row items-center gap-[6px] w-full">
-                               <div className="w-[4px] h-[4px] rounded-full bg-[#D4AF37] shrink-0" />
-                               <span className="text-[#FFFFFF] font-normal text-[14px] leading-[20px] tracking-[-0.03em] truncate" style={{ fontFamily: 'var(--font-kumbh-sans), Kumbh Sans, sans-serif' }}>
-                                 {heading}
-                               </span>
-                            </div>
-                          ))
-                        ) : (
-                          <span className="text-[#98989A] text-[14px]">Overview</span>
-                        )}
-                     </div>
-                  </div>
-               </div>
+                {/* Instant Share & Like Actions */}
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={toggleLike}
+                    disabled={liking}
+                    title="Like this story"
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-[12.5px] font-semibold border transition-all cursor-pointer ${
+                      currentPost.liked
+                        ? 'bg-[#0A0A0A] text-[#D4AF37] border-[#0A0A0A]'
+                        : 'bg-[#FAF9F6] text-[#1F2937] border-black/10 hover:border-black/25'
+                    }`}
+                  >
+                    <Heart
+                      size={14}
+                      fill={currentPost.liked ? '#D4AF37' : 'none'}
+                      className={currentPost.liked ? 'text-[#D4AF37]' : 'text-gray-600'}
+                    />
+                    <span>{formatCompactCount(currentPost.likesCount)}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleSocialWindow('whatsapp')}
+                    title="Share on WhatsApp"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#25D366]/10 hover:bg-[#25D366]/20 text-[#128C7E] border border-[#25D366]/25 text-[12.5px] font-semibold transition-colors cursor-pointer"
+                  >
+                    <span>WhatsApp</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleSocialWindow('x')}
+                    title="Share on X (Twitter)"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#FAF9F6] hover:bg-black/[0.06] text-[#111111] border border-black/10 text-[12.5px] font-semibold transition-colors cursor-pointer"
+                  >
+                    <svg className="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24">
+                      <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+                    </svg>
+                    <span className="hidden sm:inline">Post</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleCopyLink}
+                    title="Copy article link"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#FAF9F6] hover:bg-black/[0.06] text-[#111111] border border-black/10 text-[12.5px] font-semibold transition-colors cursor-pointer"
+                  >
+                    {copied ? <Check size={14} className="text-emerald-600" /> : <Link2 size={14} />}
+                    <span>{copied ? 'Copied' : 'Copy Link'}</span>
+                  </button>
+                </div>
+              </div>
             </div>
-
           </div>
 
-        </div>
+          {/* Framed Uncropped Hero Photograph — Faces & Full Framing Preserved */}
+          {(currentPost.imageUrl || FALLBACK_POST.imageUrl) && (
+            <div className="w-full max-w-[1140px] mx-auto px-4 sm:px-6 lg:px-8 pt-7 sm:pt-9">
+              <figure className="w-full rounded-2xl overflow-hidden bg-[#0F0F0F] border border-black/[0.08] shadow-[0_12px_36px_rgba(0,0,0,0.07)]">
+                <img
+                  src={currentPost.imageUrl || FALLBACK_POST.imageUrl || '/billboard.jpg'}
+                  alt={displayHeadline}
+                  className="w-full h-auto max-h-[660px] object-contain mx-auto block"
+                />
+              </figure>
+            </div>
+          )}
+
+          {/* Main 2-Column Editorial Layout */}
+          <div className="w-full max-w-[1140px] mx-auto px-4 sm:px-6 lg:px-8 pt-9 sm:pt-12">
+            <div className="flex flex-col lg:flex-row items-start gap-10 lg:gap-12">
+              {/* Left Column: Full Uninterrupted Article Text */}
+              <div className="flex-1 min-w-0 w-full bg-white rounded-2xl border border-black/[0.07] p-6 sm:p-10 lg:p-12 shadow-[0_4px_24px_rgba(0,0,0,0.025)]">
+                <div className="max-w-[680px]">
+                  {blocks.map((b, i) => {
+                    if (b.type === 'h2') {
+                      const hIdx = b.headingIndex ?? 0;
+                      return (
+                        <h2
+                          key={i}
+                          id={`article-section-${hIdx}`}
+                          data-toc-idx={hIdx}
+                          className="scroll-mt-28 text-[#0A0A0A] font-extrabold text-[22px] sm:text-[25px] leading-[1.3] tracking-[-0.02em] mt-10 mb-4 pt-2 border-t border-black/[0.06] first:mt-0 first:pt-0 first:border-t-0"
+                          style={{ fontFamily: "'Inter Tight', 'DM Sans', sans-serif" }}
+                        >
+                          {b.text}
+                        </h2>
+                      );
+                    }
+
+                    if (b.type === 'img') {
+                      return (
+                        <figure key={i} className="my-8">
+                          <div className="rounded-xl overflow-hidden border border-black/[0.08] bg-[#0F0F0F]">
+                            <img
+                              src={b.src}
+                              alt={b.alt || displayHeadline}
+                              className="w-full h-auto max-h-[540px] object-contain mx-auto block"
+                            />
+                          </div>
+                          {b.alt && (
+                            <figcaption className="mt-2.5 text-[12.5px] text-gray-500 leading-relaxed">
+                              {b.alt}
+                            </figcaption>
+                          )}
+                        </figure>
+                      );
+                    }
+
+                    const isLeadParagraph = !firstParagraphRendered;
+                    firstParagraphRendered = true;
+
+                    return (
+                      <p
+                        key={i}
+                        className={`text-[#1F2937] text-[17px] sm:text-[18px] leading-[1.82] mb-6 ${
+                          isLeadParagraph ? 'text-[#111827] font-normal' : ''
+                        }`}
+                      >
+                        {b.text}
+                      </p>
+                    );
+                  })}
+                </div>
+
+                {/* End-of-Story Engagement & Share Strip */}
+                <div className="mt-10 pt-7 border-t border-black/[0.08] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[12px] font-semibold uppercase tracking-wider text-gray-400">
+                      Filed Under:
+                    </span>
+                    <Link
+                      href={
+                        currentPost.category
+                          ? `/blog?category=${encodeURIComponent(currentPost.category.toUpperCase())}`
+                          : '/blog'
+                      }
+                      className="px-3 py-1 rounded-full bg-[#FAF4E1] text-[#8A6914] text-[11.5px] font-bold uppercase tracking-[0.09em] hover:bg-[#D4AF37]/25 transition-colors"
+                    >
+                      {currentPost.category || 'News'}
+                    </Link>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleSocialWindow('whatsapp')}
+                      className="px-3.5 py-2 rounded-lg bg-[#25D366]/10 hover:bg-[#25D366]/20 text-[#128C7E] text-[12.5px] font-semibold transition-colors cursor-pointer"
+                    >
+                      Share on WhatsApp
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleNativeShare}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0A0A0A] hover:bg-[#1f1f1f] text-white text-[12.5px] font-semibold transition-colors cursor-pointer"
+                    >
+                      <Share2 size={14} />
+                      <span>Share Story</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Contextual Studio Arella CTA Banner */}
+                <div className="mt-10 p-6 sm:p-8 rounded-2xl bg-[#0A0A0A] border border-[#D4AF37]/30 text-white relative overflow-hidden">
+                  <div className="absolute -top-12 -right-12 w-48 h-48 bg-[#D4AF37]/15 rounded-full blur-3xl pointer-events-none" />
+                  <div className="relative z-10">
+                    <span className="inline-flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-[0.16em] text-[#D4AF37] bg-[#D4AF37]/10 px-3 py-1 rounded-full mb-3">
+                      <Sparkles size={12} />
+                      Studio Arella Platform
+                    </span>
+                    <h3
+                      className="text-[20px] sm:text-[24px] font-extrabold text-white mb-2 leading-snug"
+                      style={{ fontFamily: "'Inter Tight', 'DM Sans', sans-serif" }}
+                    >
+                      Advertise on Digital Billboards or Book the Podcast Studio
+                    </h3>
+                    <p className="text-white/65 text-[14.5px] leading-relaxed mb-6 max-w-xl">
+                      Launch high-visibility LED billboard campaigns at Bems Junction, Umuahia in minutes — or record broadcast-quality shows with Studio Arella.
+                    </p>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <Link
+                        href="/book-ad"
+                        className="px-5 py-2.5 rounded-xl bg-[#D4AF37] hover:bg-[#e3be42] text-[#0A0A0A] font-bold text-[13.5px] transition-colors"
+                      >
+                        Book Billboard Slot &rarr;
+                      </Link>
+                      {!user && (
+                        <Link
+                          href="/auth/register"
+                          className="px-5 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-white font-semibold text-[13.5px] border border-white/15 transition-colors"
+                        >
+                          Create Free Account
+                        </Link>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Right Column: Sticky Interactive Rail */}
+              <aside className="w-full lg:w-[320px] shrink-0 lg:sticky lg:top-24 flex flex-col gap-5">
+                {/* Live Metrics Pill Card */}
+                <div className="bg-white rounded-2xl border border-black/[0.07] p-4 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
+                  <div className="grid grid-cols-3 gap-2">
+                    <button
+                      type="button"
+                      onClick={toggleLike}
+                      disabled={liking}
+                      title="Like this article"
+                      className={`flex flex-col items-center justify-center py-2.5 px-2 rounded-xl border transition-all cursor-pointer ${
+                        currentPost.liked
+                          ? 'bg-[#0A0A0A] border-[#0A0A0A] text-[#D4AF37]'
+                          : 'bg-[#FAF9F6] border-black/[0.06] hover:border-[#D4AF37] text-[#111111]'
+                      }`}
+                    >
+                      <Heart
+                        size={16}
+                        fill={currentPost.liked ? '#D4AF37' : 'none'}
+                        className={currentPost.liked ? 'text-[#D4AF37]' : 'text-[#9A7B1C]'}
+                      />
+                      <span className="text-[13px] font-bold mt-1 tabular-nums">
+                        {formatCompactCount(currentPost.likesCount)}
+                      </span>
+                      <span className="text-[10px] uppercase tracking-wider opacity-60">Likes</span>
+                    </button>
+
+                    <div
+                      title="Total article views"
+                      className="flex flex-col items-center justify-center py-2.5 px-2 rounded-xl bg-[#FAF9F6] border border-black/[0.06] text-[#111111]"
+                    >
+                      <Eye size={16} className="text-gray-500" />
+                      <span className="text-[13px] font-bold mt-1 tabular-nums">
+                        {formatCompactCount(currentPost.viewsCount)}
+                      </span>
+                      <span className="text-[10px] uppercase tracking-wider text-gray-400">
+                        Views
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={handleNativeShare}
+                      title="Share this article"
+                      className="flex flex-col items-center justify-center py-2.5 px-2 rounded-xl bg-[#FAF9F6] border border-black/[0.06] hover:border-[#D4AF37] text-[#111111] transition-all cursor-pointer"
+                    >
+                      <Send size={16} className="text-gray-600" />
+                      <span className="text-[13px] font-bold mt-1 tabular-nums">
+                        {formatCompactCount(currentPost.commentsCount)}
+                      </span>
+                      <span className="text-[10px] uppercase tracking-wider text-gray-400">
+                        Shares
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Clickable Table of Contents (Full Wrapping Titles, Smooth Scroll) */}
+                {toc.length > 0 && (
+                  <div className="bg-white rounded-2xl border border-black/[0.07] p-5 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
+                    <div className="flex items-center gap-2 pb-3 mb-3 border-b border-black/[0.07]">
+                      <List size={15} className="text-[#9A7B1C]" />
+                      <span className="text-[11.5px] font-bold uppercase tracking-[0.12em] text-[#0A0A0A]">
+                        In This Article
+                      </span>
+                    </div>
+                    <nav className="flex flex-col gap-1.5" aria-label="Table of contents">
+                      {toc.map((item) => {
+                        const isActive = activeHeadingIdx === item.index;
+                        return (
+                          <button
+                            key={item.index}
+                            type="button"
+                            onClick={() => scrollToHeading(item.index)}
+                            className={`text-left px-3 py-2 rounded-lg text-[13.5px] leading-snug transition-all flex items-start gap-2.5 cursor-pointer ${
+                              isActive
+                                ? 'bg-[#FAF4E1] text-[#0A0A0A] font-semibold'
+                                : 'text-gray-600 hover:bg-black/[0.03] hover:text-[#0A0A0A]'
+                            }`}
+                          >
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full mt-1.5 shrink-0 transition-colors ${
+                                isActive ? 'bg-[#D4AF37]' : 'bg-gray-300'
+                              }`}
+                            />
+                            <span className="break-words">{item.text}</span>
+                          </button>
+                        );
+                      })}
+                    </nav>
+                  </div>
+                )}
+
+                {/* Dispatch Metadata Card */}
+                <div className="bg-white rounded-2xl border border-black/[0.07] p-5 shadow-[0_4px_20px_rgba(0,0,0,0.02)]">
+                  <span className="block text-[11px] font-bold uppercase tracking-[0.12em] text-gray-400 pb-3 mb-3 border-b border-black/[0.07]">
+                    Dispatch Details
+                  </span>
+                  <dl className="grid grid-cols-2 gap-y-4 gap-x-3 text-[13px]">
+                    <div>
+                      <dt className="text-gray-400 text-[11.5px] mb-0.5">Published</dt>
+                      <dd className="font-semibold text-[#0A0A0A]">
+                        {formatEditorialDate(currentPost.publishedAt)}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-gray-400 text-[11.5px] mb-0.5">Desk</dt>
+                      <dd className="font-semibold text-[#8A6914]">
+                        {currentPost.category || 'News'}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-gray-400 text-[11.5px] mb-0.5">Read Time</dt>
+                      <dd className="font-semibold text-[#0A0A0A]">{readingMins} Minutes</dd>
+                    </div>
+                    <div>
+                      <dt className="text-gray-400 text-[11.5px] mb-0.5">Byline</dt>
+                      <dd className="font-semibold text-[#0A0A0A] truncate">
+                        {currentPost.authorName || 'Studio Arella'}
+                      </dd>
+                    </div>
+                  </dl>
+                </div>
+
+                {/* Sidebar Billboard Promo */}
+                <Link
+                  href="/book-ad"
+                  className="group rounded-2xl bg-[#0A0A0A] border border-[#D4AF37]/30 p-5 text-white hover:border-[#D4AF37]/70 transition-all"
+                >
+                  <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#D4AF37]">
+                    Bems Screens &middot; Umuahia
+                  </span>
+                  <h4
+                    className="text-[16.5px] font-extrabold text-white leading-snug mt-1.5 mb-2"
+                    style={{ fontFamily: "'Inter Tight', 'DM Sans', sans-serif" }}
+                  >
+                    Go Live on Our Digital Billboard Today
+                  </h4>
+                  <span className="inline-flex items-center gap-1 text-[12.5px] font-bold text-[#D4AF37] group-hover:underline">
+                    Reserve a Slot
+                    <ArrowRight size={13} />
+                  </span>
+                </Link>
+              </aside>
+            </div>
+          </div>
+
+          {/* Related Stories Grid ("More From Studio Arella") */}
+          {curatedRelated.length > 0 && (
+            <section className="w-full max-w-[1140px] mx-auto px-4 sm:px-6 lg:px-8 mt-16 pt-12 border-t border-black/[0.08]">
+              <div className="flex items-center justify-between gap-4 mb-7">
+                <div className="flex items-center gap-2.5">
+                  <span className="w-1.5 h-6 rounded-full bg-[#D4AF37]" />
+                  <h3
+                    className="text-[22px] sm:text-[26px] font-extrabold text-[#0A0A0A] tracking-[-0.02em]"
+                    style={{ fontFamily: "'Inter Tight', 'DM Sans', sans-serif" }}
+                  >
+                    More From Studio Arella
+                  </h3>
+                </div>
+                <Link
+                  href="/blog"
+                  className="inline-flex items-center gap-1.5 text-[13px] font-bold text-[#0A0A0A] hover:text-[#9A7B1C] transition-colors"
+                >
+                  <span>View All News</span>
+                  <ArrowRight size={14} />
+                </Link>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                {curatedRelated.map((item) => (
+                  <Link
+                    key={item.id}
+                    href={`/blog/${item.id}`}
+                    className="group bg-white rounded-2xl border border-black/[0.08] overflow-hidden flex flex-col shadow-[0_4px_18px_rgba(0,0,0,0.025)] hover:shadow-[0_12px_30px_rgba(0,0,0,0.07)] hover:-translate-y-0.5 transition-all duration-300"
+                  >
+                    <div className="relative w-full aspect-[16/10] bg-[#141414] overflow-hidden">
+                      {item.imageUrl ? (
+                        <img
+                          src={item.imageUrl}
+                          alt={formatHeadline(item.title)}
+                          className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center text-white/30">
+                          <Newspaper size={28} />
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="p-5 flex-1 flex flex-col justify-between gap-3">
+                      <div>
+                        <div className="flex items-center justify-between gap-2 text-[11px] mb-2">
+                          <span className="px-2 py-0.5 rounded bg-[#FAF4E1] text-[#8A6914] font-bold uppercase tracking-[0.09em]">
+                            {item.category || 'News'}
+                          </span>
+                          <span className="text-gray-400 font-medium">
+                            {getReadingMinutes(item.readingTimeMinutes, item.content)}m read
+                          </span>
+                        </div>
+                        <h4
+                          className="text-[16.5px] font-bold text-[#0A0A0A] leading-[1.32] group-hover:text-[#9A7B1C] transition-colors line-clamp-3"
+                          style={{ fontFamily: "'Inter Tight', 'DM Sans', sans-serif" }}
+                        >
+                          {formatHeadline(item.title)}
+                        </h4>
+                      </div>
+
+                      <div className="pt-3 border-t border-black/[0.06] text-[12px] text-gray-400 font-medium">
+                        {formatEditorialDate(item.publishedAt)}
+                      </div>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            </section>
+          )}
+        </article>
       </PageTransition>
     </PublicBlogLayout>
   );
 }
-
