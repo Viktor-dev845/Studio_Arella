@@ -10,13 +10,21 @@ const mapPost = (row: any) => ({
   excerpt: row.excerpt,
   content: row.content,
   category: row.category,
+  status: row.status || 'published',
   authorName: row.author_name,
+  author_name: row.author_name,
   imageUrl: row.image_url,
+  image_url: row.image_url,
   readingTimeMinutes: row.reading_time_minutes,
   likesCount: Math.max(Number(row.likes_count || 0), Number(row.table_likes_count || 0)),
   viewsCount: Number(row.views_count || 0),
   commentsCount: Number(row.comments_count || 0),
   publishedAt: row.published_at,
+  published_at: row.published_at,
+  createdAt: row.created_at,
+  created_at: row.created_at,
+  updatedAt: row.updated_at,
+  updated_at: row.updated_at,
   liked: row.liked === true || row.liked === 't',
 });
 
@@ -47,14 +55,18 @@ export const getBlogPosts: RequestHandler = async (req, res) => {
   }
 };
 
-// ── Single post (public) — increments a real view count each load ─────────
+// ── Single post (public, or admin previewing draft) ───────────────────────
 export const getBlogPost: RequestHandler = async (req, res) => {
   const authReq = req as AuthRequest;
   try {
     const myId = authReq.user?.id || null;
+    const isAdmin = authReq.user?.role === 'admin';
     const updated = await pool.query(
-      `UPDATE blog_posts SET views_count = COALESCE(views_count, 0) + 1 WHERE id = $1 AND status = 'published' RETURNING id`,
-      [req.params.id]
+      `UPDATE blog_posts
+       SET views_count = COALESCE(views_count, 0) + CASE WHEN status = 'published' THEN 1 ELSE 0 END
+       WHERE id = $1 AND (status = 'published' OR $2 = true)
+       RETURNING id`,
+      [req.params.id, isAdmin]
     );
     if (updated.rows.length === 0) { res.status(404).json({ message: 'Post not found' }); return; }
 
@@ -139,10 +151,11 @@ export const createBlogPost: RequestHandler = async (req, res) => {
   try {
     const { title, excerpt, content, category, author_name, image_url, status } = req.body;
     if (!title || !content) { res.status(400).json({ message: 'Title and content are required' }); return; }
+    const normalizedStatus = status === 'draft' ? 'draft' : 'published';
     const result = await pool.query(
-      `INSERT INTO blog_posts (title, excerpt, content, category, author_name, image_url, reading_time_minutes, status)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
-      [title, excerpt || null, content, category || null, author_name || authReq.user?.name, image_url || null, estimateReadingMinutes(content), status || 'published']
+      `INSERT INTO blog_posts (title, excerpt, content, category, author_name, image_url, reading_time_minutes, status, published_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8, CASE WHEN $8 = 'published' THEN NOW() ELSE NULL END) RETURNING *`,
+      [title, excerpt || null, content, category || null, author_name || authReq.user?.name || 'Studio Arella', image_url || null, estimateReadingMinutes(content), normalizedStatus]
     );
     res.status(201).json(mapPost({ ...result.rows[0], likes_count: 0, liked: false }));
   } catch (err) {
@@ -161,6 +174,7 @@ export const updateBlogPost: RequestHandler = async (req, res) => {
         title = COALESCE($1, title), excerpt = COALESCE($2, excerpt), content = COALESCE($3, content),
         category = COALESCE($4, category), author_name = COALESCE($5, author_name), image_url = COALESCE($6, image_url),
         status = COALESCE($7, status),
+        published_at = CASE WHEN $7 = 'published' AND published_at IS NULL THEN NOW() ELSE published_at END,
         reading_time_minutes = CASE WHEN $3::text IS NOT NULL THEN $8 ELSE reading_time_minutes END,
         updated_at = NOW()
        WHERE id = $9 RETURNING *`,
