@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import api from '@/lib/api';
 import { useAuthStore } from '@/store/authStore';
@@ -20,6 +20,21 @@ import {
   Check,
   X,
   Image as ImageIcon,
+  Undo2,
+  Redo2,
+  Bold,
+  Italic,
+  Underline,
+  Strikethrough,
+  List,
+  ListOrdered,
+  AlignLeft,
+  Link2,
+  Code,
+  AtSign,
+  Smile,
+  PlayCircle,
+  Trash2,
 } from 'lucide-react';
 
 interface BlogPostRecord {
@@ -93,6 +108,12 @@ export default function AdminBlogPage() {
   // Sorting
   const [sortBy, setSortBy] = useState<'article' | 'category' | 'status' | 'date'>('date');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+
+  // Figma rich editor toolbar & preview state
+  const [previewMode, setPreviewMode] = useState(false);
+  const [showMetaFields, setShowMetaFields] = useState(false);
+  const contentTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const historyRef = useRef<{ stack: string[]; idx: number }>({ stack: [''], idx: 0 });
 
   // Pagination
   const [currentPage, setCurrentPage] = useState(1);
@@ -249,12 +270,15 @@ export default function AdminBlogPage() {
     setOpenActionPostId(null);
     setEditingPost({});
     setTitle('');
-    setCategory('TECHNOLOGY');
+    setCategory('');
     setAuthorName(user?.name || 'Studio Arella');
     setExcerpt('');
     setContent('');
     setImageUrl('');
     setPostStatus('published');
+    setPreviewMode(false);
+    setShowMetaFields(false);
+    historyRef.current = { stack: [''], idx: 0 };
   };
 
   const openEditPost = (post: BlogPostRecord) => {
@@ -264,9 +288,60 @@ export default function AdminBlogPage() {
     setCategory(post.category || 'TECHNOLOGY');
     setAuthorName(post.author_name || post.authorName || user?.name || 'Studio Arella');
     setExcerpt(post.excerpt || '');
-    setContent(post.content || '');
+    const initialBody = post.content || '';
+    setContent(initialBody);
     setImageUrl(post.image_url || post.imageUrl || '');
     setPostStatus(normalizePostStatus(post.status) === 'DRAFT' ? 'draft' : 'published');
+    setPreviewMode(false);
+    setShowMetaFields(false);
+    historyRef.current = { stack: [initialBody], idx: 0 };
+  };
+
+  const updateContentWithHistory = (nextVal: string) => {
+    setContent(nextVal);
+    const { stack, idx } = historyRef.current;
+    if (stack[idx] !== nextVal) {
+      const nextStack = stack.slice(0, idx + 1);
+      nextStack.push(nextVal);
+      if (nextStack.length > 50) nextStack.shift();
+      historyRef.current = { stack: nextStack, idx: nextStack.length - 1 };
+    }
+  };
+
+  const handleEditorUndo = () => {
+    const { stack, idx } = historyRef.current;
+    if (idx > 0) {
+      const nextIdx = idx - 1;
+      historyRef.current.idx = nextIdx;
+      setContent(stack[nextIdx]);
+    }
+  };
+
+  const handleEditorRedo = () => {
+    const { stack, idx } = historyRef.current;
+    if (idx < stack.length - 1) {
+      const nextIdx = idx + 1;
+      historyRef.current.idx = nextIdx;
+      setContent(stack[nextIdx]);
+    }
+  };
+
+  const applyMarkdownWrap = (before: string, after = '', placeholder = 'text') => {
+    const el = contentTextareaRef.current;
+    if (!el) {
+      updateContentWithHistory(`${content}${before}${placeholder}${after}`);
+      return;
+    }
+    const start = el.selectionStart ?? content.length;
+    const end = el.selectionEnd ?? content.length;
+    const selected = content.slice(start, end) || placeholder;
+    const nextVal = `${content.slice(0, start)}${before}${selected}${after}${content.slice(end)}`;
+    updateContentWithHistory(nextVal);
+    requestAnimationFrame(() => {
+      el.focus();
+      const cursorStart = start + before.length;
+      el.setSelectionRange(cursorStart, cursorStart + selected.length);
+    });
   };
 
   const resetForm = () => {
@@ -466,152 +541,356 @@ export default function AdminBlogPage() {
               <button
                 type="button"
                 onClick={resetForm}
-                className="inline-flex items-center gap-1.5 text-[13px] font-normal text-[#06152B] hover:text-[#D4AF37] transition-colors cursor-pointer mb-2"
+                className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-[#5F6D7E] hover:text-[#06152B] transition-colors cursor-pointer mb-1.5"
               >
-                <span>&lt; BACK</span>
+                <ChevronLeft size={14} />
+                <span>Back to all articles</span>
               </button>
               <h1 className="text-[25.63px] font-bold leading-[33px] text-[#06152B]">
-                {editingPost.id ? 'Edit blog' : 'New post'}
+                Blogs &amp; Editorial Manager
               </h1>
             </div>
           </div>
 
           <form
-            onSubmit={(e) => handleSavePost(e)}
-            className="bg-white rounded-[12px] border border-[#E5E7EB] p-6 sm:p-8 space-y-5 shadow-[0_1px_3px_rgba(16,24,40,0.03)]"
+            onSubmit={(e) => handleSavePost(e, 'published')}
+            className="bg-white rounded-[12px] border border-[#E5E7EB] overflow-hidden shadow-[0_1px_3px_rgba(16,24,40,0.03)]"
           >
-            <div className="space-y-1.5">
-              <label className="block text-sm font-medium text-[#101828]">
-                Article Title *
-              </label>
+            {/* Row 1: Rich Formatting Toolbar + Save as draft / Preview / Trash / Publish */}
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-5 py-3 border-b border-[#E5E7EB] bg-white">
+              {/* Left Formatting Icons */}
+              <div className="flex flex-wrap items-center gap-1 sm:gap-1.5 text-[#16151C]">
+                <button
+                  type="button"
+                  onClick={handleEditorUndo}
+                  title="Undo"
+                  className="p-1.5 rounded hover:bg-[#F3F4F6] transition-colors cursor-pointer"
+                >
+                  <Undo2 size={16} />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleEditorRedo}
+                  title="Redo"
+                  className="p-1.5 rounded hover:bg-[#F3F4F6] transition-colors cursor-pointer"
+                >
+                  <Redo2 size={16} />
+                </button>
+
+                <span className="h-4 w-[1px] bg-[#E5E7EB] mx-1" />
+
+                <button
+                  type="button"
+                  onClick={() => applyMarkdownWrap('**', '**', 'bold text')}
+                  title="Bold"
+                  className="p-1.5 rounded hover:bg-[#F3F4F6] transition-colors cursor-pointer"
+                >
+                  <Bold size={16} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyMarkdownWrap('*', '*', 'italic text')}
+                  title="Italic"
+                  className="p-1.5 rounded hover:bg-[#F3F4F6] transition-colors cursor-pointer"
+                >
+                  <Italic size={16} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyMarkdownWrap('<u>', '</u>', 'underlined text')}
+                  title="Underline"
+                  className="p-1.5 rounded hover:bg-[#F3F4F6] transition-colors cursor-pointer"
+                >
+                  <Underline size={16} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyMarkdownWrap('~~', '~~', 'strikethrough')}
+                  title="Strikethrough"
+                  className="p-1.5 rounded hover:bg-[#F3F4F6] transition-colors cursor-pointer"
+                >
+                  <Strikethrough size={16} />
+                </button>
+
+                <span className="h-4 w-[1px] bg-[#E5E7EB] mx-1" />
+
+                <button
+                  type="button"
+                  onClick={() => applyMarkdownWrap('\n- ', '', 'List item')}
+                  title="Bullet list"
+                  className="p-1.5 rounded hover:bg-[#F3F4F6] transition-colors cursor-pointer"
+                >
+                  <List size={16} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyMarkdownWrap('\n1. ', '', 'List item')}
+                  title="Numbered list"
+                  className="p-1.5 rounded hover:bg-[#F3F4F6] transition-colors cursor-pointer"
+                >
+                  <ListOrdered size={16} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyMarkdownWrap('\n## ', '\n', 'Section Heading')}
+                  title="Insert Section Heading (##)"
+                  className="p-1.5 rounded hover:bg-[#F3F4F6] transition-colors cursor-pointer inline-flex items-center gap-0.5"
+                >
+                  <AlignLeft size={16} />
+                  <ChevronDown size={11} />
+                </button>
+
+                <span className="h-4 w-[1px] bg-[#E5E7EB] mx-1" />
+
+                <button
+                  type="button"
+                  onClick={() => applyMarkdownWrap('[', '](https://studioarella.com)', 'link text')}
+                  title="Insert Link"
+                  className="p-1.5 rounded hover:bg-[#F3F4F6] transition-colors cursor-pointer"
+                >
+                  <Link2 size={16} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyMarkdownWrap('`', '`', 'code')}
+                  title="Inline Code"
+                  className="p-1.5 rounded hover:bg-[#F3F4F6] transition-colors cursor-pointer"
+                >
+                  <Code size={16} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyMarkdownWrap('@', '', 'studioarella')}
+                  title="Mention"
+                  className="p-1.5 rounded hover:bg-[#F3F4F6] transition-colors cursor-pointer"
+                >
+                  <AtSign size={16} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyMarkdownWrap('✨ ', '', '')}
+                  title="Insert Emoji"
+                  className="p-1.5 rounded hover:bg-[#F3F4F6] transition-colors cursor-pointer"
+                >
+                  <Smile size={16} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowMetaFields((prev) => !prev)}
+                  title="Cover Image & Article Metadata"
+                  className={`p-1.5 rounded transition-colors cursor-pointer ${
+                    showMetaFields
+                      ? 'bg-[#FED757]/25 text-[#06152B]'
+                      : 'hover:bg-[#F3F4F6]'
+                  }`}
+                >
+                  <ImageIcon size={16} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    applyMarkdownWrap('\n![Image caption](', ')\n', 'https://studioarella.com/billboard.jpg')
+                  }
+                  title="Embed Media"
+                  className="p-1.5 rounded hover:bg-[#F3F4F6] transition-colors cursor-pointer"
+                >
+                  <PlayCircle size={16} />
+                </button>
+              </div>
+
+              {/* Right Actions: Save as draft, Preview, Trash, Publish */}
+              <div className="flex items-center gap-3 sm:gap-5">
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={(e) => handleSavePost(e as any, 'draft')}
+                  className="text-[13.5px] font-medium text-[#5F6D7E] hover:text-[#06152B] transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  Save as draft
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setPreviewMode((prev) => !prev)}
+                  className={`text-[13.5px] font-medium transition-colors cursor-pointer ${
+                    previewMode
+                      ? 'text-[#D4AF37] font-semibold'
+                      : 'text-[#5F6D7E] hover:text-[#06152B]'
+                  }`}
+                >
+                  {previewMode ? 'Edit' : 'Preview'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (editingPost.id) {
+                      setDeleteTarget(editingPost as BlogPostRecord);
+                    } else {
+                      resetForm();
+                    }
+                  }}
+                  title={editingPost.id ? 'Delete article' : 'Discard draft'}
+                  className="p-1.5 rounded hover:bg-red-50 text-[#16151C] hover:text-red-600 transition-colors cursor-pointer"
+                >
+                  <Trash2 size={17} />
+                </button>
+
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="h-[36px] px-5 bg-[#FED757] hover:bg-[#fecb2e] rounded-[6px] text-[13.5px] font-medium text-[#000000] transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  {saving ? 'Publishing...' : 'Publish'}
+                </button>
+              </div>
+            </div>
+
+            {/* Row 2: Category Selector + Optional Cover Image / Summary Toggle */}
+            <div className="flex flex-wrap items-center justify-between border-b border-[#E5E7EB]">
+              <div className="relative w-full sm:w-[66%] border-b sm:border-b-0 sm:border-r border-[#E5E7EB]">
+                <select
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value)}
+                  aria-label="Article Category"
+                  className="w-full h-[50px] px-5 pr-10 bg-white text-[14px] text-[#06152B] appearance-none outline-none cursor-pointer"
+                >
+                  <option value="">Category</option>
+                  {[
+                    'POLITICS',
+                    'BUSINESS',
+                    'TECHNOLOGY',
+                    'CULTURE',
+                    'WORLD',
+                    'SPORTS',
+                    'HEALTH',
+                    'SCIENCE',
+                  ].map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat.charAt(0) + cat.slice(1).toLowerCase()}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown
+                  size={16}
+                  className="absolute right-4 top-1/2 -translate-y-1/2 text-[#5F6D7E] pointer-events-none"
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowMetaFields((prev) => !prev)}
+                className="w-full sm:w-[34%] h-[50px] px-5 flex items-center justify-between text-[13px] text-[#5F6D7E] hover:text-[#06152B] hover:bg-[#FAFAFA] transition-colors cursor-pointer"
+              >
+                <span className="truncate">
+                  {imageUrl ? 'Cover image attached' : 'Cover image, author & summary'}
+                </span>
+                <ChevronDown
+                  size={15}
+                  className={`transition-transform ${showMetaFields ? 'rotate-180' : ''}`}
+                />
+              </button>
+            </div>
+
+            {/* Expandable Cover Image / Author / Excerpt Strip */}
+            {showMetaFields && (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 px-5 py-4 bg-[#F9FAFB] border-b border-[#E5E7EB]">
+                <div>
+                  <label className="block text-[12px] font-medium text-[#5F6D7E] mb-1">
+                    Cover Image URL
+                  </label>
+                  <input
+                    type="text"
+                    value={imageUrl}
+                    onChange={(e) => setImageUrl(e.target.value)}
+                    placeholder="https://... or /uploads/news/..."
+                    className="w-full h-[40px] px-3 bg-white border border-[#D7D7D7] focus:border-[#D4AF37] rounded-[6px] text-[13px] text-[#06152B] outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[12px] font-medium text-[#5F6D7E] mb-1">
+                    Author Byline
+                  </label>
+                  <input
+                    type="text"
+                    value={authorName}
+                    onChange={(e) => setAuthorName(e.target.value)}
+                    placeholder="Studio Arella News"
+                    className="w-full h-[40px] px-3 bg-white border border-[#D7D7D7] focus:border-[#D4AF37] rounded-[6px] text-[13px] text-[#06152B] outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[12px] font-medium text-[#5F6D7E] mb-1">
+                    Short Excerpt (SEO / Card Summary)
+                  </label>
+                  <input
+                    type="text"
+                    value={excerpt}
+                    onChange={(e) => setExcerpt(e.target.value)}
+                    placeholder="One-sentence summary..."
+                    className="w-full h-[40px] px-3 bg-white border border-[#D7D7D7] focus:border-[#D4AF37] rounded-[6px] text-[13px] text-[#06152B] outline-none"
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Row 3: Borderless Title Input */}
+            <div className="border-b border-[#E5E7EB]">
               <input
                 type="text"
                 required
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g. Bemsoft, Zinox, Linkserve recognized as the..."
-                className="w-full h-[48px] px-4 bg-white border border-[#D7D7D7] focus:border-[#D4AF37] rounded-[8px] text-sm text-[#06152B] outline-none transition-colors"
+                placeholder="Title"
+                className="w-full h-[56px] px-5 bg-white text-[16px] font-medium text-[#06152B] placeholder:text-[#5F6D7E] outline-none"
               />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="space-y-1.5">
-                <label className="block text-sm font-medium text-[#101828]">
-                  Category
-                </label>
-                <input
-                  type="text"
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value)}
-                  placeholder="TECHNOLOGY"
-                  className="w-full h-[48px] px-4 bg-white border border-[#D7D7D7] focus:border-[#D4AF37] rounded-[8px] text-sm text-[#06152B] outline-none transition-colors"
-                />
+            {/* Row 4: Content Area (Edit or Live Preview) */}
+            {previewMode ? (
+              <div className="min-h-[480px] p-6 sm:p-8 bg-white">
+                <div className="max-w-[740px]">
+                  {category && (
+                    <span className="inline-block px-2.5 py-0.5 rounded bg-[#FAF4E1] text-[#8A6914] text-[11px] font-bold uppercase tracking-wider mb-3">
+                      {category}
+                    </span>
+                  )}
+                  <h2 className="text-[26px] font-bold text-[#06152B] leading-tight mb-4">
+                    {title || 'Untitled Article'}
+                  </h2>
+                  {imageUrl && (
+                    <img
+                      src={imageUrl}
+                      alt={title || 'Cover preview'}
+                      className="w-full max-h-[360px] object-contain rounded-lg bg-[#111111] mb-6"
+                    />
+                  )}
+                  <div className="space-y-4 text-[15.5px] leading-[1.75] text-[#1F2937]">
+                    {(content || 'Nothing written yet...').split('\n\n').map((block, idx) => {
+                      const trimmed = block.trim();
+                      if (trimmed.startsWith('## ')) {
+                        return (
+                          <h3 key={idx} className="text-[19px] font-bold text-[#06152B] pt-3">
+                            {trimmed.slice(3)}
+                          </h3>
+                        );
+                      }
+                      return <p key={idx}>{trimmed}</p>;
+                    })}
+                  </div>
+                </div>
               </div>
-
-              <div className="space-y-1.5">
-                <label className="block text-sm font-medium text-[#101828]">
-                  Author
-                </label>
-                <input
-                  type="text"
-                  value={authorName}
-                  onChange={(e) => setAuthorName(e.target.value)}
-                  placeholder="Studio Arella"
-                  className="w-full h-[48px] px-4 bg-white border border-[#D7D7D7] focus:border-[#D4AF37] rounded-[8px] text-sm text-[#06152B] outline-none transition-colors"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="block text-sm font-medium text-[#101828]">
-                  Status
-                </label>
-                <select
-                  value={postStatus}
-                  onChange={(e) =>
-                    setPostStatus(e.target.value === 'draft' ? 'draft' : 'published')
-                  }
-                  className="w-full h-[48px] px-4 bg-white border border-[#D7D7D7] focus:border-[#D4AF37] rounded-[8px] text-sm text-[#06152B] outline-none transition-colors cursor-pointer"
-                >
-                  <option value="published">Published</option>
-                  <option value="draft">Draft</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="block text-sm font-medium text-[#101828]">
-                Cover Image URL
-              </label>
-              <div className="relative flex items-center">
-                <ImageIcon
-                  size={16}
-                  className="absolute left-3.5 text-[#5F6D7E] pointer-events-none"
-                />
-                <input
-                  type="text"
-                  value={imageUrl}
-                  onChange={(e) => setImageUrl(e.target.value)}
-                  placeholder="https://images.unsplash.com/... or /uploads/news/..."
-                  className="w-full h-[48px] pl-10 pr-4 bg-white border border-[#D7D7D7] focus:border-[#D4AF37] rounded-[8px] text-sm text-[#06152B] outline-none transition-colors"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="block text-sm font-medium text-[#101828]">
-                Excerpt (Short Summary)
-              </label>
+            ) : (
               <textarea
-                rows={2}
-                value={excerpt}
-                onChange={(e) => setExcerpt(e.target.value)}
-                placeholder="Brief synopsis for blog listing cards and social previews..."
-                className="w-full p-3.5 bg-white border border-[#D7D7D7] focus:border-[#D4AF37] rounded-[8px] text-sm text-[#06152B] outline-none transition-colors resize-y"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="block text-sm font-medium text-[#101828]">
-                Content (Markdown supported) *
-              </label>
-              <textarea
+                ref={contentTextareaRef}
                 required
-                rows={12}
+                rows={18}
                 value={content}
-                onChange={(e) => setContent(e.target.value)}
-                placeholder="## Heading&#10;&#10;Write your editorial article content here..."
-                className="w-full p-4 bg-white border border-[#D7D7D7] focus:border-[#D4AF37] rounded-[8px] text-sm font-mono leading-relaxed text-[#06152B] outline-none transition-colors resize-y"
+                onChange={(e) => updateContentWithHistory(e.target.value)}
+                placeholder="Content"
+                className="w-full min-h-[480px] p-5 bg-white text-[15px] leading-[1.7] text-[#06152B] placeholder:text-[#5F6D7E] outline-none resize-y"
               />
-            </div>
-
-            <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
-              <button
-                type="button"
-                onClick={resetForm}
-                className="h-[44px] px-6 bg-white hover:bg-slate-50 border border-[rgba(162,161,168,0.3)] rounded-[8px] text-sm font-normal text-[#16151C] transition-colors cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={saving}
-                onClick={(e) => handleSavePost(e as any, 'draft')}
-                className="h-[44px] px-6 bg-white hover:bg-slate-50 border border-[#D7D7D7] rounded-[8px] text-sm font-medium text-[#06152B] transition-colors cursor-pointer disabled:opacity-50"
-              >
-                Save as Draft
-              </button>
-              <button
-                type="submit"
-                disabled={saving}
-                className="h-[44px] px-7 bg-[#FED757] hover:bg-[#fecb2e] rounded-[6px] text-sm font-medium text-[#000000] transition-colors cursor-pointer disabled:opacity-50"
-              >
-                {saving
-                  ? 'Saving...'
-                  : editingPost.id
-                  ? 'Save Changes'
-                  : 'Publish Post'}
-              </button>
-            </div>
+            )}
           </form>
         </div>
       ) : (
