@@ -554,12 +554,12 @@ export default function AdminBlogPage() {
 
           <form
             onSubmit={(e) => handleSavePost(e, 'published')}
-            className="bg-white rounded-[12px] border border-[#E5E7EB] overflow-hidden shadow-[0_1px_3px_rgba(16,24,40,0.03)]"
+            className="w-full max-w-[1150px] bg-white rounded-[8px] shadow-[0_4px_10px_rgba(0,0,0,0.1)] overflow-hidden"
           >
-            {/* Row 1: Rich Formatting Toolbar + Save as draft / Preview / Trash / Publish */}
-            <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-5 py-3 border-b border-[#E5E7EB] bg-white">
-              {/* Left Formatting Icons */}
-              <div className="flex flex-wrap items-center gap-1 sm:gap-1.5 text-[#16151C]">
+            {/* Row 1: Rich Formatting Toolbar (698×48px) + Save as draft / Preview / Trash / Publish (116×40px) */}
+            <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[rgba(162,161,168,0.2)] bg-white">
+              {/* Left Formatting Icons (Figma: editor_light 698×48px) */}
+              <div className="w-full lg:w-[698px] min-h-[48px] px-4 py-2 flex flex-wrap items-center gap-1 sm:gap-2 text-[#09244B] bg-white rounded-[8px] shadow-[0_4px_10px_rgba(0,0,0,0.08)]">
                 <button
                   type="button"
                   onClick={handleEditorUndo}
@@ -698,13 +698,13 @@ export default function AdminBlogPage() {
                 </button>
               </div>
 
-              {/* Right Actions: Save as draft, Preview, Trash, Publish */}
-              <div className="flex items-center gap-3 sm:gap-5">
+              {/* Right Actions: Save as draft, Preview, Trash, Publish (116×40px) */}
+              <div className="flex items-center gap-4 sm:gap-6 px-4 py-1.5 ml-auto">
                 <button
                   type="button"
                   disabled={saving}
                   onClick={(e) => handleSavePost(e as any, 'draft')}
-                  className="text-[13.5px] font-medium text-[#5F6D7E] hover:text-[#06152B] transition-colors cursor-pointer disabled:opacity-50"
+                  className="text-[14px] font-semibold text-[#7E7E81] hover:text-[#06152B] transition-colors cursor-pointer disabled:opacity-50"
                 >
                   Save as draft
                 </button>
@@ -712,10 +712,10 @@ export default function AdminBlogPage() {
                 <button
                   type="button"
                   onClick={() => setPreviewMode((prev) => !prev)}
-                  className={`text-[13.5px] font-medium transition-colors cursor-pointer ${
+                  className={`text-[14px] font-semibold transition-colors cursor-pointer ${
                     previewMode
-                      ? 'text-[#D4AF37] font-semibold'
-                      : 'text-[#5F6D7E] hover:text-[#06152B]'
+                      ? 'text-[#D4AF37]'
+                      : 'text-[#7E7E81] hover:text-[#06152B]'
                   }`}
                 >
                   {previewMode ? 'Edit' : 'Preview'}
@@ -731,29 +731,29 @@ export default function AdminBlogPage() {
                     }
                   }}
                   title={editingPost.id ? 'Delete article' : 'Discard draft'}
-                  className="p-1.5 rounded hover:bg-red-50 text-[#16151C] hover:text-red-600 transition-colors cursor-pointer"
+                  className="p-1.5 rounded hover:bg-red-50 text-[#09244B] hover:text-red-600 transition-colors cursor-pointer"
                 >
-                  <Trash2 size={17} />
+                  <Trash2 size={18} />
                 </button>
 
                 <button
                   type="submit"
                   disabled={saving}
-                  className="h-[36px] px-5 bg-[#FED757] hover:bg-[#fecb2e] rounded-[6px] text-[13.5px] font-medium text-[#000000] transition-colors cursor-pointer disabled:opacity-50"
+                  className="w-[116px] h-[40px] bg-[#FED757] hover:bg-[#fecb2e] rounded-[6px] text-[14px] font-normal text-[#000000] transition-colors cursor-pointer disabled:opacity-50"
                 >
-                  {saving ? 'Publishing...' : 'Publish'}
+                  {saving ? 'Saving...' : 'Publish'}
                 </button>
               </div>
             </div>
 
-            {/* Row 2: Category Selector + Optional Cover Image / Summary Toggle */}
-            <div className="flex flex-wrap items-center justify-between border-b border-[#E5E7EB]">
-              <div className="relative w-full sm:w-[66%] border-b sm:border-b-0 sm:border-r border-[#E5E7EB]">
+            {/* Row 2: Category Selector (698×56px) + Optional Cover Image / Summary Toggle */}
+            <div className="flex flex-wrap items-center justify-between border-b border-[rgba(162,161,168,0.2)]">
+              <div className="relative w-full lg:w-[698px] border-b lg:border-b-0 lg:border-r border-[rgba(162,161,168,0.2)] rounded-none lg:rounded-r-[10px]">
                 <select
                   value={category}
                   onChange={(e) => setCategory(e.target.value)}
                   aria-label="Article Category"
-                  className="w-full h-[50px] px-5 pr-10 bg-white text-[14px] text-[#06152B] appearance-none outline-none cursor-pointer"
+                  className="w-full h-[56px] px-4 pr-10 bg-white text-[17px] font-light text-[#0F051D] appearance-none outline-none cursor-pointer"
                 >
                   <option value="">Category</option>
                   {[
@@ -772,15 +772,15 @@ export default function AdminBlogPage() {
                   ))}
                 </select>
                 <ChevronDown
-                  size={16}
-                  className="absolute right-4 top-1/2 -translate-y-1/2 text-[#5F6D7E] pointer-events-none"
+                  size={18}
+                  className="absolute right-4 top-1/2 -translate-y-1/2 text-[#16151C] pointer-events-none"
                 />
               </div>
 
               <button
                 type="button"
                 onClick={() => setShowMetaFields((prev) => !prev)}
-                className="w-full sm:w-[34%] h-[50px] px-5 flex items-center justify-between text-[13px] text-[#5F6D7E] hover:text-[#06152B] hover:bg-[#FAFAFA] transition-colors cursor-pointer"
+                className="flex-1 h-[56px] px-5 flex items-center justify-between text-[13px] text-[#7E7E81] hover:text-[#06152B] hover:bg-[#FAFAFA] transition-colors cursor-pointer"
               >
                 <span className="truncate">
                   {imageUrl ? 'Cover image attached' : 'Cover image, author & summary'}
@@ -834,21 +834,21 @@ export default function AdminBlogPage() {
               </div>
             )}
 
-            {/* Row 3: Borderless Title Input */}
-            <div className="border-b border-[#E5E7EB]">
+            {/* Row 3: Borderless Title Input (76px height) */}
+            <div className="border-b border-[rgba(162,161,168,0.2)]">
               <input
                 type="text"
                 required
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="Title"
-                className="w-full h-[56px] px-5 bg-white text-[16px] font-medium text-[#06152B] placeholder:text-[#5F6D7E] outline-none"
+                className="w-full h-[76px] px-4 bg-white text-[16px] font-normal text-[#0F051D] placeholder:text-[#0F051D]/70 outline-none"
               />
             </div>
 
-            {/* Row 4: Content Area (Edit or Live Preview) */}
+            {/* Row 4: Content Area (577px height, Edit or Live Preview) */}
             {previewMode ? (
-              <div className="min-h-[480px] p-6 sm:p-8 bg-white">
+              <div className="min-h-[577px] p-6 sm:p-8 bg-white">
                 <div className="max-w-[740px]">
                   {category && (
                     <span className="inline-block px-2.5 py-0.5 rounded bg-[#FAF4E1] text-[#8A6914] text-[11px] font-bold uppercase tracking-wider mb-3">
@@ -884,11 +884,11 @@ export default function AdminBlogPage() {
               <textarea
                 ref={contentTextareaRef}
                 required
-                rows={18}
+                rows={22}
                 value={content}
                 onChange={(e) => updateContentWithHistory(e.target.value)}
                 placeholder="Content"
-                className="w-full min-h-[480px] p-5 bg-white text-[15px] leading-[1.7] text-[#06152B] placeholder:text-[#5F6D7E] outline-none resize-y"
+                className="w-full min-h-[577px] px-4 py-3 bg-white text-[16px] leading-[1.6] text-[#0F051D] placeholder:text-[#0F051D]/70 outline-none resize-y"
               />
             )}
           </form>
