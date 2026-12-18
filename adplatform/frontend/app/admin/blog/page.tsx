@@ -553,7 +553,7 @@ export default function AdminBlogPage() {
           </div>
 
           <form
-            onSubmit={(e) => handleSavePost(e, 'published')}
+            onSubmit={(e) => handleSavePost(e, editingPost.id ? undefined : 'published')}
             className="w-full max-w-[1150px] bg-white rounded-[8px] shadow-[0_4px_10px_rgba(0,0,0,0.1)] overflow-hidden"
           >
             {/* Row 1: Rich Formatting Toolbar (698×48px) + Save as draft / Preview / Trash / Publish (116×40px) */}
@@ -698,52 +698,75 @@ export default function AdminBlogPage() {
                 </button>
               </div>
 
-              {/* Right Actions: Save as draft, Preview, Trash, Publish (116×40px) */}
-              <div className="flex items-center gap-4 sm:gap-6 px-4 py-1.5 ml-auto">
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={(e) => handleSavePost(e as any, 'draft')}
-                  className="text-[14px] font-semibold text-[#7E7E81] hover:text-[#06152B] transition-colors cursor-pointer disabled:opacity-50"
-                >
-                  Save as draft
-                </button>
+              {/* Right Actions: Edit mode = Trash / Cancel / Save Changes; New Post = Save as draft / Preview / Trash / Publish */}
+              {editingPost.id ? (
+                <div className="flex items-center gap-3.5 sm:gap-5 px-4 py-1.5 ml-auto">
+                  <button
+                    type="button"
+                    onClick={() => setDeleteTarget(editingPost as BlogPostRecord)}
+                    title="Delete article"
+                    className="p-1.5 rounded hover:bg-red-50 text-[#09244B] hover:text-red-600 transition-colors cursor-pointer"
+                  >
+                    <Trash2 size={18} />
+                  </button>
 
-                <button
-                  type="button"
-                  onClick={() => setPreviewMode((prev) => !prev)}
-                  className={`text-[14px] font-semibold transition-colors cursor-pointer ${
-                    previewMode
-                      ? 'text-[#D4AF37]'
-                      : 'text-[#7E7E81] hover:text-[#06152B]'
-                  }`}
-                >
-                  {previewMode ? 'Edit' : 'Preview'}
-                </button>
+                  <button
+                    type="button"
+                    onClick={resetForm}
+                    className="w-[116px] h-[40px] bg-white hover:bg-slate-50 border border-[rgba(162,161,168,0.2)] rounded-[10px] text-[16px] font-normal text-[#16151C] transition-colors cursor-pointer"
+                  >
+                    Cancel
+                  </button>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (editingPost.id) {
-                      setDeleteTarget(editingPost as BlogPostRecord);
-                    } else {
-                      resetForm();
-                    }
-                  }}
-                  title={editingPost.id ? 'Delete article' : 'Discard draft'}
-                  className="p-1.5 rounded hover:bg-red-50 text-[#09244B] hover:text-red-600 transition-colors cursor-pointer"
-                >
-                  <Trash2 size={18} />
-                </button>
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="w-[116px] h-[40px] bg-[#FED757] hover:bg-[#fecb2e] rounded-[6px] text-[14px] font-normal text-[#000000] transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    {saving ? 'Saving...' : 'Save Changes'}
+                  </button>
+                </div>
+              ) : (
+                <div className="flex items-center gap-4 sm:gap-6 px-4 py-1.5 ml-auto">
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={(e) => handleSavePost(e as any, 'draft')}
+                    className="text-[14px] font-semibold text-[#7E7E81] hover:text-[#06152B] transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    Save as draft
+                  </button>
 
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="w-[116px] h-[40px] bg-[#FED757] hover:bg-[#fecb2e] rounded-[6px] text-[14px] font-normal text-[#000000] transition-colors cursor-pointer disabled:opacity-50"
-                >
-                  {saving ? 'Saving...' : 'Publish'}
-                </button>
-              </div>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewMode((prev) => !prev)}
+                    className={`text-[14px] font-semibold transition-colors cursor-pointer ${
+                      previewMode
+                        ? 'text-[#D4AF37]'
+                        : 'text-[#7E7E81] hover:text-[#06152B]'
+                    }`}
+                  >
+                    {previewMode ? 'Edit' : 'Preview'}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={resetForm}
+                    title="Discard draft"
+                    className="p-1.5 rounded hover:bg-red-50 text-[#09244B] hover:text-red-600 transition-colors cursor-pointer"
+                  >
+                    <Trash2 size={18} />
+                  </button>
+
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="w-[116px] h-[40px] bg-[#FED757] hover:bg-[#fecb2e] rounded-[6px] text-[14px] font-normal text-[#000000] transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    {saving ? 'Saving...' : 'Publish'}
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Row 2: Category Selector (698×56px) + Optional Cover Image / Summary Toggle */}
