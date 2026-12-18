@@ -110,10 +110,10 @@ export default function AdminUsersPage() {
     });
   }, [users, search, roleFilter]);
 
-  // Derived counts for top 3 cards (Matches Figma mockup: 178 Total Users, 70 Advertisers, 190 Screen Owners)
-  const totalCount = users.length > 0 ? users.length : 178;
-  const advertiserCount = users.length > 0 ? users.filter(u => (u.role || '').toLowerCase() === 'advertiser').length : 70;
-  const screenOwnerCount = users.length > 0 ? users.filter(u => (u.role || '').toLowerCase() === 'screen_owner' || (u.role || '').toLowerCase() === 'podcast').length : 190;
+  // Derived counts for top 3 cards from live backend users
+  const totalCount = users.length;
+  const advertiserCount = users.filter(u => (u.role || '').toLowerCase() === 'advertiser').length;
+  const screenOwnerCount = users.filter(u => (u.role || '').toLowerCase() === 'screen_owner' || (u.role || '').toLowerCase() === 'podcast').length;
 
   // Pagination calculation
   const totalRecords = filteredUsers.length;
@@ -148,7 +148,7 @@ export default function AdminUsersPage() {
     });
   }, [search, roleFilter]);
 
-  const displayRows: UserRecord[] = users.length > 0 ? paginatedUsers : activeDefaultRows;
+  const displayRows: UserRecord[] = paginatedUsers;
 
   // Handle adjust balance
   const handleAdjustCredits = async (e: React.FormEvent) => {
@@ -456,7 +456,7 @@ export default function AdminUsersPage() {
 
                     {/* Wallet Balance (Figma: #10,000) */}
                     <td className="py-3.5 px-3 font-medium text-[#06152B] whitespace-nowrap">
-                      #{Number(user.credits || 10000).toLocaleString()}
+                      ₦{Number(user.credits ?? 0).toLocaleString()}
                     </td>
 
                     {/* Joined Date (Figma: 16/10/2026) */}
@@ -656,7 +656,7 @@ export default function AdminUsersPage() {
                   <span>Wallet Balance</span>
                 </div>
                 <div className="text-xl font-bold text-[#06152B]">
-                  #{Number(selectedUserForDetails.credits || 10000).toLocaleString()}
+                  ₦{Number(selectedUserForDetails.credits ?? 0).toLocaleString()}
                 </div>
                 <button
                   onClick={() => {
@@ -743,7 +743,7 @@ export default function AdminUsersPage() {
               <div className="font-semibold text-slate-900">{selectedUserForCredits.name}</div>
               <div className="text-slate-500">{selectedUserForCredits.email}</div>
               <div className="text-slate-700 pt-1">
-                Current Balance: <span className="font-bold text-[#D4AF37]">#{Number(selectedUserForCredits.credits || 10000).toLocaleString()}</span>
+                Current Balance: <span className="font-bold text-[#D4AF37]">₦{Number(selectedUserForCredits.credits ?? 0).toLocaleString()}</span>
               </div>
             </div>
 

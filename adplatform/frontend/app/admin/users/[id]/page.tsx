@@ -57,25 +57,25 @@ export default function AdminUserDetailsPage() {
 
   const [loading, setLoading] = useState(true);
   const [user, setUser] = useState<UserDetailData>({
-    id: userId || 'usr-001',
-    name: 'Bems Network',
-    email: 'bemsnetwork@gmail.com',
-    business_name: 'Bems Network',
-    phone: '+234 908 765 3489',
+    id: userId || '',
+    name: '',
+    email: '',
+    business_name: '',
+    phone: '',
     role: 'advertiser',
-    credits: 5550125,
-    state: 'Abia',
-    business_address: '23, Finbars road, umuahia, Nigeria',
-    created_at: '2026-10-04T00:00:00Z',
-    email_verified: true,
+    credits: 0,
+    state: '',
+    business_address: '',
+    created_at: '',
+    email_verified: false,
   });
 
   const [accounts, setAccounts] = useState<UserAccountsData>({
-    no_of_bookings: 3,
-    total_wallet_balance: 5550125,
-    service_request: 'Advert placement',
-    transactions: 25,
-    payments: 685000,
+    no_of_bookings: 0,
+    total_wallet_balance: 0,
+    service_request: '—',
+    transactions: 0,
+    payments: 0,
   });
 
   // Modals
@@ -95,9 +95,9 @@ export default function AdminUserDetailsPage() {
           setUser((prev) => ({
             ...prev,
             ...res.data.user,
-            name: res.data.user.business_name || res.data.user.name || 'Bems Network',
-            state: res.data.user.state || res.data.user.location || 'Abia',
-            business_address: res.data.user.business_address || res.data.user.address || '23, Finbars road, umuahia, Nigeria',
+            name: res.data.user.business_name || res.data.user.name || 'Unnamed User',
+            state: res.data.user.state || res.data.user.location || '—',
+            business_address: res.data.user.business_address || res.data.user.address || '—',
           }));
         }
         if (res.data?.accounts) {
