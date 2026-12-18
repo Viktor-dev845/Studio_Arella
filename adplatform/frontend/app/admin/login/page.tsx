@@ -3,17 +3,20 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Eye, EyeOff, Lock, Mail, ShieldCheck, ArrowLeft } from 'lucide-react';
+import { motion } from 'framer-motion';
 import { useAuthStore } from '@/store/authStore';
 import { useToast } from '@/components/ui/ToastProvider';
+import { AnimatedButton } from '@/components/ui/Animations';
+import { theme } from '@/lib/theme';
+
+const F = "'Quicksand', sans-serif";
 
 export default function AdminLoginPage() {
   const router = useRouter();
   const { toast } = useToast();
   const { login, completeTwoFactorLogin, logout, loadFromStorage } = useAuthStore();
 
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const [form, setForm] = useState({ email: '', password: '' });
   const [showPw, setShowPw] = useState(false);
   const [loading, setLoading] = useState(false);
   const [pendingToken, setPendingToken] = useState<string | null>(null);
@@ -36,6 +39,40 @@ export default function AdminLoginPage() {
     }
   }, [loadFromStorage, router]);
 
+  const inputStyle: React.CSSProperties = {
+    width: '100%',
+    height: 48,
+    padding: '0 16px',
+    background: '#FFFFFF',
+    border: '1px solid #8692A6',
+    borderRadius: 6,
+    fontSize: 14,
+    fontFamily: 'inherit',
+    color: '#494949',
+    outline: 'none',
+    boxSizing: 'border-box',
+    transition: 'all 0.2s',
+    fontWeight: 400,
+  };
+
+  const onFocus = (e: React.FocusEvent<HTMLInputElement>) => {
+    e.target.style.borderColor = '#D4AF37';
+    e.target.style.boxShadow = '0px 4px 10px 3px rgba(0, 0, 0, 0.11)';
+  };
+
+  const onBlur = (e: React.FocusEvent<HTMLInputElement>) => {
+    e.target.style.borderColor = '#8692A6';
+    e.target.style.boxShadow = 'none';
+  };
+
+  const labelStyle: React.CSSProperties = {
+    fontSize: 14,
+    fontWeight: 400,
+    color: '#696F79',
+    display: 'block',
+    marginBottom: 6,
+  };
+
   const enforceAdminAndRedirect = (signedInUser: any) => {
     if (signedInUser?.role === 'admin') {
       toast('Welcome back to Studio Arella Admin', 'success');
@@ -49,18 +86,18 @@ export default function AdminLoginPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email.trim()) {
-      toast('Please enter your admin email address', 'error');
+    if (!form.email.trim()) {
+      toast('Please enter your admin email', 'error');
       return;
     }
-    if (!password) {
+    if (!form.password) {
       toast('Please enter your password', 'error');
       return;
     }
 
     setLoading(true);
     try {
-      const result = await login(email.trim(), password);
+      const result = await login(form.email.trim(), form.password);
       if ('requires_2fa' in result && result.requires_2fa) {
         setPendingToken(result.pending_token);
         setLoading(false);
@@ -68,7 +105,7 @@ export default function AdminLoginPage() {
       }
       enforceAdminAndRedirect(result);
     } catch (err: any) {
-      toast(err?.response?.data?.message || 'Invalid admin credentials', 'error');
+      toast(err?.response?.data?.message || 'Incorrect email or password', 'error');
       setLoading(false);
     }
   };
@@ -85,184 +122,348 @@ export default function AdminLoginPage() {
       const verifiedUser = await completeTwoFactorLogin(pendingToken, twoFactorCode.trim());
       enforceAdminAndRedirect(verifiedUser);
     } catch (err: any) {
-      toast(err?.response?.data?.message || 'Incorrect verification code', 'error');
+      toast(err?.response?.data?.message || 'Incorrect code. Please try again.', 'error');
       setLoading(false);
     }
   };
 
   return (
     <div
-      className="min-h-screen bg-[#F1F4FA] text-[#06152B] flex flex-col justify-between p-5 sm:p-8"
-      style={{ fontFamily: "'DM Sans', sans-serif" }}
+      className="flex"
+      style={{ fontFamily: F, minHeight: '100vh', background: theme.color.surface }}
     >
-      {/* Top Minimal Header */}
-      <div className="w-full max-w-[1160px] mx-auto flex items-center justify-between">
-        <Link href="/" className="inline-flex items-center gap-3">
-          <div className="w-10 h-10 rounded-[10px] bg-[#0A0A0A] flex items-center justify-center p-1.5 shadow-sm">
-            <img src="/logo-white.png" alt="Studio Arella" className="w-full h-full object-contain" />
-          </div>
-          <div className="flex flex-col">
-            <span className="text-[15px] font-bold tracking-tight text-[#06152B] leading-tight">
-              Studio Arella
-            </span>
-            <span className="text-[11px] font-medium text-[#788B9A]">
-              Admin Console
-            </span>
-          </div>
-        </Link>
+      {/* ── Left panel (Studio Image + Gold Multiply Overlay — matches /auth/login) ── */}
+      <div
+        className="hidden lg:flex flex-col justify-center"
+        style={{ flex: '1 1 50%', maxWidth: '50%', position: 'relative', overflow: 'hidden' }}
+      >
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            backgroundImage: 'url("/signup-bg.jpg")',
+            backgroundSize: 'cover',
+            backgroundPosition: 'center',
+            zIndex: 0,
+          }}
+        />
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            backgroundColor: '#705F1C',
+            opacity: 0.85,
+            mixBlendMode: 'multiply',
+            zIndex: 1,
+          }}
+        />
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            backgroundColor: 'rgba(92, 77, 21, 0.7)',
+            zIndex: 2,
+          }}
+        />
 
-        <Link
-          href="/auth/login"
-          className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[#788B9A] hover:text-[#06152B] transition-colors"
+        <div
+          style={{
+            position: 'relative',
+            zIndex: 3,
+            padding: '0 10%',
+            display: 'flex',
+            flexDirection: 'column',
+            height: '100%',
+            justifyContent: 'center',
+          }}
         >
-          <ArrowLeft size={14} />
-          <span>User Sign In</span>
-        </Link>
+          <div style={{ position: 'absolute', top: 60, left: '10%' }}>
+            <Link href="/">
+              <img
+                src="/logo-white.png"
+                alt="Studio Arella Logo"
+                style={{ height: 60, objectFit: 'contain' }}
+              />
+            </Link>
+          </div>
+
+          <div
+            style={{
+              color: '#D4AF37',
+              fontSize: 60,
+              fontFamily: 'serif',
+              fontWeight: 900,
+              lineHeight: 0.5,
+              marginBottom: 24,
+              marginTop: 40,
+            }}
+          >
+            &ldquo;
+          </div>
+
+          <div style={{ position: 'relative', display: 'inline-block', alignSelf: 'flex-start' }}>
+            <h2
+              style={{
+                fontSize: 24,
+                fontWeight: 500,
+                color: '#FFFFFF',
+                margin: 0,
+                lineHeight: 1.5,
+                maxWidth: 380,
+              }}
+            >
+              Studio Arella Admin Console — manage campaigns, bookings, revenue, and editorial in real time.
+            </h2>
+
+            {/* White angle accent positioned bottom right of text block */}
+            <div
+              style={{
+                position: 'absolute',
+                bottom: -20,
+                right: -40,
+                width: 20,
+                height: 20,
+                borderBottom: '5px solid #FFFFFF',
+                borderRight: '5px solid #FFFFFF',
+              }}
+            />
+          </div>
+
+          {/* Faint dotted accent top right */}
+          <div
+            style={{
+              position: 'absolute',
+              top: 180,
+              right: 60,
+              width: 60,
+              height: 60,
+              backgroundImage: 'radial-gradient(circle, rgba(212,175,55,0.4) 2px, transparent 2px)',
+              backgroundSize: '12px 12px',
+            }}
+          />
+        </div>
       </div>
 
-      {/* Centered Admin Login Card */}
-      <div className="w-full max-w-[440px] mx-auto my-10">
-        <div className="bg-white rounded-[16px] border border-[rgba(162,161,168,0.18)] shadow-[0_12px_36px_rgba(6,21,43,0.06)] p-7 sm:p-9">
-          {/* Admin Badge */}
-          <div className="flex items-center justify-between mb-6">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[rgba(254,215,87,0.22)] text-[#9A7409] text-[11px] font-bold uppercase tracking-[0.08em]">
-              <ShieldCheck size={13} />
-              Restricted Access
-            </span>
-            <span className="text-[11.5px] font-medium text-[#788B9A]">
-              Internal Portal
-            </span>
-          </div>
-
-          <h1 className="text-[24px] font-bold text-[#06152B] tracking-[-0.015em] mb-1.5">
-            {pendingToken ? 'Two-Factor Verification' : 'Admin Sign In'}
-          </h1>
-          <p className="text-[14px] text-[#788B9A] leading-relaxed mb-7">
-            {pendingToken
-              ? 'Enter the 6-digit security code from your authenticator app to unlock the console.'
-              : 'Sign in with your administrator credentials to manage campaigns, bookings, revenue, and editorial.'}
+      {/* ── Right panel (Clean White Form — matches /auth/login) ── */}
+      <div
+        className="flex items-center justify-center p-6 md:p-12 lg:p-16"
+        style={{ flex: '1 1 50%', maxWidth: '100%', position: 'relative' }}
+      >
+        <div style={{ position: 'absolute', top: 40, right: 40, textAlign: 'right' }}>
+          <p style={{ fontSize: 14, color: '#BDBDBD', fontWeight: 400, margin: 0 }}>ADMIN</p>
+          <p style={{ fontSize: 16, color: '#8692A6', fontWeight: 600, margin: 0 }}>
+            Console access
           </p>
+        </div>
 
-          {!pendingToken ? (
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div>
-                <label className="block text-[13px] font-medium text-[#06152B] mb-1.5">
-                  Admin Email
-                </label>
-                <div className="relative">
-                  <Mail
-                    size={16}
-                    className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#788B9A] pointer-events-none"
-                  />
-                  <input
-                    type="email"
-                    required
-                    autoComplete="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="admin@studioarella.com"
-                    className="w-full h-[48px] pl-10 pr-4 bg-white border border-[#D7D7D7] focus:border-[#D4AF37] rounded-[10px] text-[14px] text-[#06152B] placeholder:text-[#788B9A]/60 outline-none transition-colors"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label className="block text-[13px] font-medium text-[#06152B]">
-                    Password
-                  </label>
-                  <Link
-                    href="/auth/forgot-password"
-                    className="text-[12px] font-medium text-[#788B9A] hover:text-[#D4AF37] transition-colors"
-                  >
-                    Forgot password?
-                  </Link>
-                </div>
-                <div className="relative">
-                  <Lock
-                    size={16}
-                    className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#788B9A] pointer-events-none"
-                  />
-                  <input
-                    type={showPw ? 'text' : 'password'}
-                    required
-                    autoComplete="current-password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Enter your password"
-                    className="w-full h-[48px] pl-10 pr-11 bg-white border border-[#D7D7D7] focus:border-[#D4AF37] rounded-[10px] text-[14px] text-[#06152B] placeholder:text-[#788B9A]/60 outline-none transition-colors"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPw((prev) => !prev)}
-                    aria-label={showPw ? 'Hide password' : 'Show password'}
-                    className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[#788B9A] hover:text-[#06152B] cursor-pointer"
-                  >
-                    {showPw ? <EyeOff size={16} /> : <Eye size={16} />}
-                  </button>
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full h-[48px] mt-2 bg-[#FED757] hover:bg-[#fecb2e] disabled:opacity-60 rounded-[8px] text-[15px] font-semibold text-[#06152B] transition-colors cursor-pointer shadow-sm"
+        <motion.div
+          initial={{ opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.3 }}
+          className="w-full max-w-[426px]"
+        >
+          {pendingToken ? (
+            <>
+              <h1
+                style={{
+                  fontSize: 28,
+                  fontWeight: 800,
+                  color: theme.color.text1,
+                  margin: '0 0 8px',
+                  letterSpacing: '-0.5px',
+                }}
               >
-                {loading ? 'Verifying...' : 'Sign In to Admin'}
-              </button>
-            </form>
-          ) : (
-            <form onSubmit={handleVerify2FA} className="space-y-4">
-              <div>
-                <label className="block text-[13px] font-medium text-[#06152B] mb-1.5">
-                  6-Digit Authenticator Code
-                </label>
+                Two-factor code
+              </h1>
+              <p
+                style={{
+                  fontSize: 14,
+                  color: theme.color.text3,
+                  margin: '0 0 32px',
+                  fontWeight: 500,
+                }}
+              >
+                Enter the 6-digit code from your authenticator app.
+              </p>
+
+              <form
+                onSubmit={handleVerify2FA}
+                style={{ display: 'flex', flexDirection: 'column', gap: 20 }}
+              >
                 <input
                   type="text"
                   inputMode="numeric"
                   maxLength={6}
-                  required
+                  placeholder="000000"
                   autoFocus
                   value={twoFactorCode}
                   onChange={(e) => setTwoFactorCode(e.target.value.replace(/\D/g, ''))}
-                  placeholder="000000"
-                  className="w-full h-[52px] px-4 text-center tracking-[0.4em] text-[20px] font-bold bg-white border border-[#D7D7D7] focus:border-[#D4AF37] rounded-[10px] text-[#06152B] outline-none transition-colors"
+                  style={{ ...inputStyle, fontSize: 24, letterSpacing: 8, textAlign: 'center' }}
+                  onFocus={onFocus}
+                  onBlur={onBlur}
                 />
-              </div>
 
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full h-[48px] bg-[#FED757] hover:bg-[#fecb2e] disabled:opacity-60 rounded-[8px] text-[15px] font-semibold text-[#06152B] transition-colors cursor-pointer"
-              >
-                {loading ? 'Verifying...' : 'Verify & Enter Console'}
-              </button>
+                <AnimatedButton
+                  type="submit"
+                  loading={loading}
+                  loadingText="Verifying..."
+                  style={{
+                    width: '100%',
+                    padding: '14px',
+                    background: '#D4AF37',
+                    color: '#0F172A',
+                    borderRadius: 6,
+                    fontSize: 15,
+                    fontWeight: 700,
+                    border: 'none',
+                    cursor: 'pointer',
+                    transition: 'all 0.2s',
+                    boxShadow: '0 4px 12px rgba(212,175,55,0.2)',
+                  }}
+                >
+                  Verify &amp; Log in
+                </AnimatedButton>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setPendingToken(null);
-                  setTwoFactorCode('');
-                }}
-                className="w-full h-[40px] text-[13px] font-medium text-[#788B9A] hover:text-[#06152B] transition-colors cursor-pointer"
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPendingToken(null);
+                    setTwoFactorCode('');
+                  }}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    color: theme.color.text3,
+                    fontSize: 13,
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    textAlign: 'center',
+                  }}
+                >
+                  Back to login
+                </button>
+              </form>
+            </>
+          ) : (
+            <>
+              <h1 style={{ fontSize: 28, fontWeight: 700, color: '#000000', margin: '0 0 8px' }}>
+                Admin Log in
+              </h1>
+              <p style={{ fontSize: 15, color: '#8692A6', margin: '0 0 32px', fontWeight: 400 }}>
+                Restricted to authorized administrators.{' '}
+                <Link
+                  href="/auth/login"
+                  style={{ color: '#D4AF37', fontWeight: 400, textDecoration: 'none' }}
+                >
+                  User login
+                </Link>
+              </p>
+
+              <form
+                onSubmit={handleSubmit}
+                style={{ display: 'flex', flexDirection: 'column', gap: 20 }}
               >
-                Back to sign in
-              </button>
-            </form>
+                <div>
+                  <label style={labelStyle}>Email address*</label>
+                  <input
+                    type="email"
+                    placeholder="admin@studioarella.com"
+                    autoComplete="email"
+                    value={form.email}
+                    onChange={(e) => setForm({ ...form, email: e.target.value })}
+                    required
+                    style={inputStyle}
+                    onFocus={onFocus}
+                    onBlur={onBlur}
+                  />
+                </div>
+
+                <div>
+                  <label style={labelStyle}>Password*</label>
+                  <div style={{ position: 'relative' }}>
+                    <input
+                      type={showPw ? 'text' : 'password'}
+                      placeholder="Enter password"
+                      autoComplete="current-password"
+                      value={form.password}
+                      onChange={(e) => setForm({ ...form, password: e.target.value })}
+                      required
+                      style={{ ...inputStyle, paddingRight: 60 }}
+                      onFocus={onFocus}
+                      onBlur={onBlur}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPw((p) => !p)}
+                      style={{
+                        position: 'absolute',
+                        right: 24,
+                        top: '50%',
+                        transform: 'translateY(-50%)',
+                        background: 'none',
+                        border: 'none',
+                        cursor: 'pointer',
+                        color: '#000000',
+                        fontWeight: 400,
+                        fontSize: 12,
+                      }}
+                    >
+                      {showPw ? 'Hide' : 'Show'}
+                    </button>
+                  </div>
+                  <div style={{ textAlign: 'right', marginTop: 12 }}>
+                    <Link
+                      href="/auth/forgot-password"
+                      style={{
+                        fontSize: 12,
+                        color: '#D4AF37',
+                        fontWeight: 400,
+                        textDecoration: 'none',
+                      }}
+                    >
+                      Forgot password?
+                    </Link>
+                  </div>
+                </div>
+
+                <AnimatedButton
+                  type="submit"
+                  loading={loading}
+                  loadingText="Logging in..."
+                  style={{
+                    width: '100%',
+                    height: 48,
+                    background: '#D4AF37',
+                    color: '#121212',
+                    borderRadius: 6,
+                    fontSize: 15,
+                    fontWeight: 400,
+                    border: 'none',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    marginTop: 8,
+                  }}
+                >
+                  Login
+                </AnimatedButton>
+              </form>
+            </>
           )}
-
-          <div className="mt-6 pt-5 border-t border-[#F0F0F0] text-center">
-            <p className="text-[12px] text-[#788B9A]">
-              Only authorized Studio Arella administrators can access this console.
-            </p>
-          </div>
-        </div>
+        </motion.div>
       </div>
 
-      {/* Bottom Footer */}
-      <div className="w-full max-w-[1160px] mx-auto text-center text-[12px] text-[#788B9A]">
-        &copy; {new Date().getFullYear()} Studio Arella &middot; Bems Group
-      </div>
+      <style>{`
+        input:-webkit-autofill,
+        input:-webkit-autofill:hover,
+        input:-webkit-autofill:focus,
+        input:-webkit-autofill:active {
+          -webkit-box-shadow: 0 0 0 30px #ffffff inset !important;
+          -webkit-text-fill-color: #0F172A !important;
+          transition: background-color 5000s ease-in-out 0s;
+        }
+      `}</style>
     </div>
   );
 }
