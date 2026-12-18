@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useAuthStore } from '@/store/authStore';
 import AdminSidebar from '@/components/admin/AdminSidebar';
 import { ShieldCheck, Menu } from 'lucide-react';
@@ -9,15 +9,23 @@ import { ShieldCheck, Menu } from 'lucide-react';
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const { user, loadFromStorage } = useAuthStore();
   const router = useRouter();
+  const pathname = usePathname();
+  const isLoginRoute = pathname === '/admin/login';
+
   const [checking, setChecking] = useState(true);
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   useEffect(() => {
     loadFromStorage();
+    if (isLoginRoute) {
+      setChecking(false);
+      return;
+    }
+
     const token = localStorage.getItem('token');
     const stored = localStorage.getItem('user');
     if (!token) {
-      router.push('/auth/login');
+      router.push('/admin/login');
       return;
     }
     if (stored) {
@@ -27,13 +35,18 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           router.push('/dashboard');
           return;
         }
-      } catch (e) {
-        router.push('/auth/login');
+      } catch {
+        router.push('/admin/login');
         return;
       }
     }
     setChecking(false);
-  }, []);
+  }, [isLoginRoute, router, loadFromStorage]);
+
+  // Render dedicated /admin/login without the AdminSidebar or auth redirect
+  if (isLoginRoute) {
+    return <>{children}</>;
+  }
 
   if (checking) {
     return (
