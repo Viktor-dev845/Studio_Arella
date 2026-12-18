@@ -1,7 +1,14 @@
 import axios from 'axios';
 
+const DEFAULT_API_URL =
+  typeof window !== 'undefined' &&
+  window.location.hostname !== 'localhost' &&
+  window.location.hostname !== '127.0.0.1'
+    ? 'https://api.studioarella.com/api'
+    : 'http://localhost:7000/api';
+
 const api = axios.create({
-  baseURL: process.env.NEXT_PUBLIC_API_URL || 'http://localhost:7000/api',
+  baseURL: process.env.NEXT_PUBLIC_API_URL || DEFAULT_API_URL,
   headers: { 'Content-Type': 'application/json' },
 });
 
@@ -19,9 +26,9 @@ api.interceptors.response.use(
     if (err.response?.status === 401 && typeof window !== 'undefined') {
       localStorage.removeItem('token');
       localStorage.removeItem('user');
-      // Prevent infinite redirect loops on public pages like /blog
-      if (!window.location.pathname.startsWith('/blog')) {
-        window.location.href = '/auth/login';
+      const path = window.location.pathname;
+      if (!path.startsWith('/blog') && !path.startsWith('/auth') && path !== '/admin/login') {
+        window.location.href = path.startsWith('/admin') ? '/admin/login' : '/auth/login';
       }
     }
     return Promise.reject(err);
