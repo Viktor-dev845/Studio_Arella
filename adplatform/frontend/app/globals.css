@@ -1,5 +1,10 @@
-@import url('https://fonts.googleapis.com/css2?family=Quicksand:wght@300;400;500;600;700&family=DM+Sans:ital,opsz,wght@0,9..40,100..1000;1,9..40,100..1000&family=Inter+Tight:wght@500;600;700;800;900&family=Inter:wght@400;500;600;700&family=Jost:wght@400;500;600;700&family=Roboto:wght@400;500;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Quicksand:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800;900&family=DM+Sans:ital,opsz,wght@0,9..40,100..1000;1,9..40,100..1000&family=Inter+Tight:wght@500;600;700;800;900&family=Inter:wght@400;500;600;700&family=Jost:wght@400;500;600;700&family=Roboto:wght@400;500;700&display=swap');
 @import 'tailwindcss';
+
+:root {
+  --font-quicksand: 'Quicksand', sans-serif;
+  --font-outfit: 'Outfit', sans-serif;
+}
 
 @theme {
   --font-sans: var(--font-quicksand), 'Quicksand', sans-serif;
