@@ -198,9 +198,11 @@ export default function AdminSidebar({ mobileOpen = false, onClose }: AdminSideb
 
   return (
     <>
-      {/* Desktop Sidebar (Fixed left, 218px) */}
-      <aside className="hidden md:block w-[218px] shrink-0 border-r border-[#E8ECF4] bg-white h-screen sticky top-0 overflow-y-auto z-30">
-        {sidebarContent}
+      {/* Desktop Sidebar (Full-height white rail + sticky inner nav, 218px) */}
+      <aside className="hidden md:block w-[218px] shrink-0 border-r border-[#E8ECF4] bg-white min-h-screen z-30">
+        <div className="sticky top-0 h-screen overflow-y-auto">
+          {sidebarContent}
+        </div>
       </aside>
 
       {/* Mobile Drawer Overlay */}
