@@ -15,9 +15,21 @@ const adminOnly = (req: Request, res: Response): boolean => {
 import { createNotification } from '../services/notificationService';
 
 export const getPlatformStats : RequestHandler = async (req, res) => {
-    const authReq = req as AuthRequest;
   if (!adminOnly(req, res)) return;
   try {
+    const range = String(req.query.range || 'all').toLowerCase();
+    let dateFilter = '';
+    if (range === 'week') {
+      dateFilter = `created_at >= NOW() - INTERVAL '7 days'`;
+    } else if (range === 'month') {
+      dateFilter = `created_at >= DATE_TRUNC('month', NOW())`;
+    } else if (range === '30d') {
+      dateFilter = `created_at >= NOW() - INTERVAL '30 days'`;
+    }
+
+    const whereClause = dateFilter ? `WHERE ${dateFilter}` : '';
+    const andClause = dateFilter ? `AND ${dateFilter}` : '';
+
     const [
       users,
       campaigns,
@@ -30,30 +42,90 @@ export const getPlatformStats : RequestHandler = async (req, res) => {
       pendingAdsRes,
       pendingRequestsRes,
       leadsRes,
+      trendRes,
+      txStatsRes,
     ] = await Promise.all([
-      pool.query('SELECT COUNT(*) FROM users'),
-      pool.query('SELECT COUNT(*) FROM campaigns'),
-      pool.query('SELECT COUNT(*) FROM bookings'),
-      pool.query('SELECT COUNT(*) FROM podcast_bookings'),
+      pool.query(`SELECT COUNT(*) FROM users ${whereClause}`),
+      pool.query(`SELECT COUNT(*) FROM campaigns ${whereClause}`),
+      pool.query(`SELECT COUNT(*) FROM bookings ${whereClause}`),
+      pool.query(`SELECT COUNT(*) FROM podcast_bookings ${whereClause}`),
       pool.query('SELECT COUNT(*) FROM screens'),
-      pool.query(`SELECT COALESCE(SUM(total_cost),0) as total FROM bookings WHERE status IN ('active','ended','completed')`),
-      pool.query(`SELECT COALESCE(SUM(total_cost),0) as total FROM podcast_bookings WHERE status IN ('confirmed','completed')`),
-      pool.query(`SELECT id, name, email, role, COALESCE(credits, 0) as credits, created_at FROM users ORDER BY created_at DESC LIMIT 10`),
+      pool.query(`SELECT COALESCE(SUM(total_cost),0) as total FROM bookings WHERE status IN ('active','ended','completed','confirmed') ${andClause}`),
+      pool.query(`SELECT COALESCE(SUM(total_cost),0) as total FROM podcast_bookings WHERE status IN ('confirmed','completed') ${andClause}`),
+      pool.query(`SELECT id, name, email, role, COALESCE(credits, 0) as credits, created_at FROM users ORDER BY created_at DESC LIMIT 6`),
       pool.query("SELECT COUNT(*) FROM ads WHERE status = 'pending'").catch(() => ({ rows: [{ count: '0' }] })),
       pool.query("SELECT COUNT(*) FROM creative_requests WHERE status = 'pending'").catch(() => ({ rows: [{ count: '0' }] })),
       pool.query("SELECT COUNT(*) FROM ad_leads").catch(() => ({ rows: [{ count: '0' }] })),
+      pool.query(`
+        WITH days AS (
+          SELECT generate_series(
+            DATE_TRUNC('day', NOW() - INTERVAL '6 days'),
+            DATE_TRUNC('day', NOW()),
+            INTERVAL '1 day'
+          )::date AS day
+        ),
+        daily_bookings AS (
+          SELECT DATE_TRUNC('day', created_at)::date AS day, COUNT(*)::int AS cnt, COALESCE(SUM(total_cost), 0)::numeric AS rev
+          FROM bookings
+          WHERE created_at >= NOW() - INTERVAL '7 days'
+          GROUP BY 1
+        ),
+        daily_podcasts AS (
+          SELECT DATE_TRUNC('day', created_at)::date AS day, COUNT(*)::int AS cnt, COALESCE(SUM(total_cost), 0)::numeric AS rev
+          FROM podcast_bookings
+          WHERE created_at >= NOW() - INTERVAL '7 days'
+          GROUP BY 1
+        )
+        SELECT
+          d.day,
+          TO_CHAR(d.day, 'Dy') AS label,
+          COALESCE(db.cnt, 0) + COALESCE(dp.cnt, 0) AS bookings_count,
+          COALESCE(db.rev, 0) + COALESCE(dp.rev, 0) AS revenue_total
+        FROM days d
+        LEFT JOIN daily_bookings db ON db.day = d.day
+        LEFT JOIN daily_podcasts dp ON dp.day = d.day
+        ORDER BY d.day ASC
+      `).catch(() => ({ rows: [] })),
+      pool.query(`
+        SELECT
+          COUNT(*)::int AS total,
+          COUNT(*) FILTER (WHERE status IN ('completed', 'success', 'paid'))::int AS completed
+        FROM transactions
+        ${whereClause}
+      `).catch(() => ({ rows: [{ total: 0, completed: 0 }] })),
     ]);
 
+    const adBookingsCount = parseInt(bookings.rows[0].count) || 0;
+    const podcastBookingsCount = parseInt(podcastBookings.rows[0].count) || 0;
+    const campaignsCount = parseInt(campaigns.rows[0].count) || 0;
+    const txTotal = Number(txStatsRes.rows[0]?.total || 0);
+    const txCompleted = Number(txStatsRes.rows[0]?.completed || 0);
+    const completedRate = txTotal > 0 ? Math.round((txCompleted / txTotal) * 100) : 0;
+
     res.json({
-      users: parseInt(users.rows[0].count),
-      campaigns: parseInt(campaigns.rows[0].count),
-      bookings: parseInt(bookings.rows[0].count) + parseInt(podcastBookings.rows[0].count),
-      screens: parseInt(screens.rows[0].count),
-      revenue: parseFloat(revenue.rows[0].total) + parseFloat(podcastRevenue.rows[0].total),
+      range,
+      users: parseInt(users.rows[0].count) || 0,
+      campaigns: campaignsCount,
+      bookings: adBookingsCount + podcastBookingsCount,
+      screens: parseInt(screens.rows[0].count) || 0,
+      revenue: (parseFloat(revenue.rows[0].total) || 0) + (parseFloat(podcastRevenue.rows[0].total) || 0),
       recent_users: recentUsers.rows,
-      pending_ads: parseInt(pendingAdsRes.rows[0].count),
-      pending_requests: parseInt(pendingRequestsRes.rows[0].count),
-      leads_count: parseInt(leadsRes.rows[0].count),
+      pending_ads: parseInt(pendingAdsRes.rows[0].count) || 0,
+      pending_requests: parseInt(pendingRequestsRes.rows[0].count) || 0,
+      leads_count: parseInt(leadsRes.rows[0].count) || 0,
+      booking_trend: trendRes.rows.map((r: any) => ({
+        day: String(r.label || '').trim(),
+        date: r.day,
+        bookings: Number(r.bookings_count || 0),
+        revenue: Number(r.revenue_total || 0),
+      })),
+      analytics_breakdown: {
+        ad_bookings: adBookingsCount,
+        campaigns: campaignsCount,
+        podcast_bookings: podcastBookingsCount,
+        completed_rate: completedRate,
+        total_transactions: txTotal,
+      },
     });
   } catch (err) {
     res.status(500).json({ message: 'Server error' });

@@ -1,9 +1,10 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname, useRouter } from 'next/navigation';
+import api from '@/lib/api';
 import { useAuthStore } from '@/store/authStore';
 import { 
   LayoutGrid, 
@@ -28,10 +29,23 @@ export default function AdminSidebar({ mobileOpen = false, onClose }: AdminSideb
   const pathname = usePathname();
   const router = useRouter();
   const { user, logout } = useAuthStore();
+  const [bookingsBadge, setBookingsBadge] = useState<string | undefined>(undefined);
+
+  useEffect(() => {
+    api
+      .get('/admin/stats')
+      .then((res) => {
+        const count = res.data?.bookings;
+        if (typeof count === 'number') {
+          setBookingsBadge(String(count));
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const handleLogout = () => {
     logout();
-    router.push('/auth/login');
+    router.push('/admin/login');
   };
 
   const navItems = [
@@ -40,7 +54,7 @@ export default function AdminSidebar({ mobileOpen = false, onClose }: AdminSideb
     { label: 'Review Queue', href: '/admin/review', icon: Ticket },
     { label: 'Creative Request', href: '/admin/requests', icon: FileText },
     { label: 'All Campaigns', href: '/admin/campaigns', icon: Calendar },
-    { label: 'All Bookings', href: '/admin/bookings', icon: Activity, badge: '49' },
+    { label: 'All Bookings', href: '/admin/bookings', icon: Activity, badge: bookingsBadge },
     { label: 'Screen Settings', href: '/admin/screens', icon: Sliders },
     { label: 'Revenue', href: '/admin/finances', icon: DollarSign },
     { label: 'Blog Manager', href: '/admin/blog', icon: Bell },
